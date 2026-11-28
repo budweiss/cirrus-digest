@@ -552,7 +552,7 @@ def main(force=False):
         delivery = notify(msg + " " + ADVISORY_NOTE)
         ok = ok and delivery == "sent"
         completed_review = (not expired and fixtures > 0 and delivery == "sent"
-                            and answer_ok and bool(bad or missing))
+                            and (not answer_ok or bool(bad or missing)))
         note = ("EXPIRED; " if expired else "") + "ran %d fixtures, %d gate failures; %d record(s) grace-eligible; packet %s; telegram %s" % (
             fixtures, bad, graced, out_dir.name, delivery)
     note = answer_note + "; " + note
