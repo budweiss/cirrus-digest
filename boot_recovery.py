@@ -521,7 +521,9 @@ def run(dry=False, since=None):
                 while time.time() < settle_by and systemd_state(job).get("ActiveState") in ("activating", "active"):
                     time.sleep(15)
                 st = systemd_state(job)
-                if st.get("ActiveState") in ("activating", "active"):
+                if epoch(st.get("ExecMainStartTimestamp")) > boot + SETTLE_S + 600:
+                    caught.append(name)          # its latest run is a later one: says nothing of the boot run
+                elif st.get("ActiveState") in ("activating", "active"):
                     caught.append(f"{name} (still running)")
                 elif st.get("Result") == "success":
                     caught.append(name)
