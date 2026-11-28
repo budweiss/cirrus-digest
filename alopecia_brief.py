@@ -62,6 +62,7 @@ SEND_JOB = "alopecia-brief"
 # The subgroup, condition-level only. No name, no initials, no location, no
 # age -- this string goes into an outbound LLM prompt (spec privacy rules).
 SUBGROUP = "an adult with ~16-year-duration alopecia universalis (onset ~age 10)"
+ANTHROPIC_TIMEOUT_S = 600   # S693: llm_providers' per-call ceiling; the default is 120 s
 
 # ── evidence grades ─────────────────────────────────────────────────────────
 # First match wins, strongest first. `T` is checked before everything else
@@ -472,7 +473,8 @@ def build(full=None, now=None, daily_dir=None, state_path=None, creds=None):
     import ensemble
     user = build_prompt(items, full, since_day, today)
     meta, body = ensemble.best_answer(
-        SYSTEM, user, creds if creds is not None else _creds(),
+        # S693: a high-effort 14000-token answer took over 120 s (11-28 dry run).
+        SYSTEM, user, dict(creds if creds is not None else _creds(), anthropic_timeout=ANTHROPIC_TIMEOUT_S),
         # S693: 8000 left no room for high-effort thinking on a 45-item week
         # (11-27 truncated; 11-28 dry run returned empty text; a probe of that
         # week used 9342 output tokens). 14000 also keeps the 183 KB judge

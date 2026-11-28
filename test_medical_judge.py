@@ -67,6 +67,11 @@ class FormatTests(unittest.TestCase):
   self.assertEqual(len(calls),1)
   limit=[k.value.value for k in calls[0].keywords if k.arg=='max_tokens']
   self.assertEqual(limit,[14000])
+  # S693: the creds passed to the council carry the longer Anthropic timeout.
+  creds=calls[0].args[2]
+  self.assertTrue(isinstance(creds,ast.Call) and getattr(creds.func,'id','')=='dict')
+  self.assertEqual([ast.unparse(k.value) for k in creds.keywords if k.arg=='anthropic_timeout'],['ANTHROPIC_TIMEOUT_S'])
+  self.assertEqual(medical.ANTHROPIC_TIMEOUT_S,600)
 class DispatchTests(routing_tests.FoundationTests):
  def setUp(self):
   super().setUp();p=patch.object(socket.socket,'connect',side_effect=AssertionError('network forbidden'));p.start();self.addCleanup(p.stop)

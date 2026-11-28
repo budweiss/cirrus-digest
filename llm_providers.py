@@ -401,11 +401,17 @@ def _anthropic(creds, system, user, max_tokens):
     body = {"model": model, "max_tokens": wire_max_tokens, "system": sys_field,
            "messages": [{"role": "user", "content": user}]}
     body.update(extra)
+    # S693, same shape as S467's kimi_timeout: a long high-effort answer (the
+    # alopecia brief, ~9k output tokens) exceeds the generic 120-second socket
+    # timeout. Explicit per-call setting; every caller without it is unchanged.
+    timeout = creds.get('anthropic_timeout', _TIMEOUT)
+    if type(timeout) not in (int, float) or not 0 < timeout <= 600:
+        raise ProviderError('invalid Anthropic timeout: expected seconds in (0, 600]')
     resp = _http_post(
         "https://api.anthropic.com/v1/messages",
         {"x-api-key": key, "anthropic-version": "2023-06-01",
          "content-type": "application/json"},
-        body,
+        body, timeout=timeout,
     )
     _LAST.model = resp.get("model")
     usage = resp.get("usage") or {}
