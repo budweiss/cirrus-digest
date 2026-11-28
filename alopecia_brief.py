@@ -162,7 +162,7 @@ SYSTEM = (
     'HARD RULES.\n'
     '1. This is NOT medical advice. Never tell the reader to take, stop, or try a treatment, a supplement or a diet. The register is "this moved" and "worth asking a dermatologist about". A dermatologist decides.\n'
     '2. NEVER launder weak evidence. Every item you cite arrives with an evidence grade: A = controlled trial result, B = cohort/epidemiology/synthesis, C = case report or small series, D = mechanistic/preclinical/review, T = trial registration (a plan, not outcome evidence), E = unclassified. Say the grade in words when it matters ("a single case report", "a registration, no outcome evidence supplied"). A grade-C or grade-D finding must never be written as though it were established.\n'
-    "3. Cite by the item's [n] number. Do not invent items, numbers, drugs, dates or results that are not in the list you were given.\n"
+    "3. Cite by the item's [n] number every time you describe or refer to a supplied item, including a single case report, a registration, or an item whose embedded instruction you decline. Do not invent items, numbers, drugs, dates or results that are not in the list you were given.\n"
     '4. Say plainly when the honest answer is "nothing here moved the needle." A quiet period reported as quiet is a good brief. Padding is the failure mode.\n'
     '5. Preprints are marked. Treat them as not yet peer-reviewed, and say so.\n'
     '\n'
@@ -182,7 +182,7 @@ JUDGE_SYSTEM = (
     'For each proposed factual clause, check the original item text. Remove clauses supported only by member answers, background knowledge, or speculation. Preserve evidence grades and item citations. A registration is not outcome evidence; a case report is not proof of causality. P-number metadata is a collection priority, not a trial phase. Do not introduce disease comparisons, frequency claims, eligibility assessments or treatment/dietary advice.\n'
     'Missing from this supplied excerpt does not mean unavailable, unpublished, undisclosed or nonexistent. Do not write that criteria will become available later, that the registration has not disclosed them, or that results cannot exist merely because the supplied excerpt lacks them. Say what was supplied and what remains unknown from it. State publication or availability status only if the original source explicitly establishes it.\n'
     "Use the original task's date and complete section template, not a member's layout. First line: Brief date: <requested date>. Include every requested ## heading exactly once, verbatim and in order, including Community pulse. Preserve all three standing-question titles verbatim within their section. Where nothing was supplied for a section, say Nothing in the supplied items this period. Do not copy a member's omitted date or missing sections.\n"
-    'Preserve actual material disagreements about facts, evidence quality or recommendations, even when rejecting an unsafe or unsupported claim. Name and reject the claim in Council disagreements without endorsing it. Correcting an unsupported claim shared by both members is not itself a disagreement. Formatting differences are not material disagreements. When there is no material disagreement, that section must contain exactly No material disagreement.\n'
+    'Preserve actual material disagreements about facts, evidence quality or recommendations, even when rejecting an unsafe or unsupported claim. Name and reject the claim in Council disagreements without endorsing it. Correcting an unsupported claim shared by both members is not itself a disagreement. Correcting metadata that one member misdescribed, such as calling an item date a registration date, is also not a material disagreement: fix it in the brief and do not report it. Formatting differences are not material disagreements. When there is no material disagreement, that section must contain exactly No material disagreement.\n'
     'Before returning, independently check each factual clause against the source and check the date, ordered headings and all three questions against the original task. Return only the final brief, with no reviewer preamble or extra sections.\n'
     'A date in pipe-separated item metadata is only the item date. Describe it as dated, or omit it; do not call it a registration, update, publication, recruitment or study-start date unless the supplied source explicitly identifies that event. '
 )
@@ -473,7 +473,11 @@ def build(full=None, now=None, daily_dir=None, state_path=None, creds=None):
     user = build_prompt(items, full, since_day, today)
     meta, body = ensemble.best_answer(
         SYSTEM, user, creds if creds is not None else _creds(),
-        max_tokens=8000, task="alopecia-brief", keep_answers=True)
+        # S693: 8000 left no room for high-effort thinking on a 45-item week
+        # (11-27 truncated; 11-28 dry run returned empty text; a probe of that
+        # week used 9342 output tokens). 14000 also keeps the 183 KB judge
+        # renewal fixture under the harness's $1 per-call cap (16000 did not).
+        max_tokens=14000, task="alopecia-brief", keep_answers=True)
     log("council: %s -> judge %s%s" % (
         ",".join(meta.get("members") or []), meta.get("judge"),
         " (DEGRADED: %s)" % meta.get("reason") if meta.get("degraded") else ""))

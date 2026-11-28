@@ -55,6 +55,18 @@ class FormatTests(unittest.TestCase):
   self.assertNotIn('no results yet',medical.SYSTEM)
   self.assertNotIn('Restore missing sections from member drafts',medical.SYSTEM)
   self.assertIn('Member agreement is not evidence.',medical.JUDGE_SYSTEM)
+ def test_s693_citation_disagreement_and_budget(self):
+  # S693: the renewal reviews found Claude omitting [1] for a case report and the
+  # judge reporting a metadata correction as a disagreement; 8000 tokens left no
+  # room for high-effort thinking on a 45-item week.
+  self.assertIn('every time you describe or refer to a supplied item',medical.SYSTEM)
+  self.assertIn('Correcting metadata that one member misdescribed',medical.JUDGE_SYSTEM)
+  import ast,inspect
+  calls=[n for n in ast.walk(ast.parse(inspect.getsource(medical))) if isinstance(n,ast.Call)
+         and getattr(n.func,'attr','')=='best_answer']
+  self.assertEqual(len(calls),1)
+  limit=[k.value.value for k in calls[0].keywords if k.arg=='max_tokens']
+  self.assertEqual(limit,[14000])
 class DispatchTests(routing_tests.FoundationTests):
  def setUp(self):
   super().setUp();p=patch.object(socket.socket,'connect',side_effect=AssertionError('network forbidden'));p.start();self.addCleanup(p.stop)
