@@ -1,0 +1,26 @@
+[Unit]
+# S694 (Buddy, 11-28, after the 11-27 power outage): once per boot on CUMULUS1, prove the box
+# came back, catch up what the downtime missed, match client mail to intake, and hold one
+# summary for Telewarden. Skywarden waits for its "settled" mark (cumulus-supervisor-boot-settled.conf).
+Description=Boot recovery (S694): check the box came back and catch up the downtime
+Wants=network-online.target
+After=network-online.target cumulus-creds-materialize.service user@1000.service
+
+[Service]
+# exec, not oneshot: multi-user.target must not wait the up-to-45 minutes this can take.
+Type=exec
+User=buddy
+Group=buddy
+WorkingDirectory=/home/buddy/cirrus-digest
+Environment=HOME=/home/buddy
+Environment=TARGET_ENV=beta
+Environment=XDG_RUNTIME_DIR=/run/user/1000
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus
+RuntimeDirectory=cowork-boot-recovery
+RuntimeDirectoryPreserve=yes
+ExecStart=/home/buddy/cirrus-digest/.venv/bin/python /home/buddy/cirrus-digest/boot_recovery.py
+RuntimeMaxSec=3600
+Nice=5
+
+[Install]
+WantedBy=multi-user.target

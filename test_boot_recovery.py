@@ -1,0 +1,113 @@
+"""S694 boot_recovery: schedule maths, Telewarden's view of the summary, once per boot."""
+import tempfile
+import time
+import unittest
+from datetime import datetime
+from pathlib import Path
+from unittest.mock import patch
+
+import boot_recovery as B
+import telegram_outbox as O
+import telewarden as T
+
+
+def ts(s):
+    return datetime.strptime(s, "%Y-%m-%d %H:%M").timestamp()
+
+
+OUTAGE = (ts("2026-11-26 18:27"), ts("2026-11-27 19:05"))     # CIRRUS, 11-27
+
+
+class Schedule(unittest.TestCase):
+    def test_daily_job_inside_the_outage_is_due_once(self):
+        self.assertEqual(B.cal_hits({"Hour": 4, "Minute": 50}, *OUTAGE), [ts("2026-11-27 04:50")])
+
+    def test_two_times_a_day_and_a_list(self):
+        hits = B.cal_hits([{"Hour": 13, "Minute": 15}, {"Hour": 17, "Minute": 0}], *OUTAGE)
+        self.assertEqual(hits, [ts("2026-11-27 13:15"), ts("2026-11-27 17:00")])
+
+    def test_monday_job_not_due_thursday_to_friday(self):
+        self.assertEqual(B.cal_hits({"Weekday": 1, "Hour": 8, "Minute": 30}, *OUTAGE), [])
+
+    def test_sunday_is_0_or_7(self):
+        sun = (ts("2026-11-29 00:00"), ts("2026-11-29 23:00"))
+        self.assertEqual(B.cal_hits({"Weekday": 7, "Hour": 9, "Minute": 0}, *sun),
+                         B.cal_hits({"Weekday": 0, "Hour": 9, "Minute": 0}, *sun))
+        self.assertEqual(len(B.cal_hits({"Weekday": 0, "Hour": 9, "Minute": 0}, *sun)), 1)
+
+    def test_missing_minute_is_a_wildcard_like_launchd(self):
+        hits = B.cal_hits({"Hour": 4}, ts("2026-11-27 03:00"), ts("2026-11-27 06:00"))
+        self.assertEqual(len(hits), 60)
+        self.assertEqual(B.cal_hits({"Hour": 4}, ts("2026-11-27 03:00"), ts("2026-11-27 06:00"),
+                                    first_only=True), [ts("2026-11-27 04:00")])
+
+    def test_systemctl_show_time(self):
+        self.assertEqual(B.epoch("Fri 2026-11-27 19:07:24 EST"), ts("2026-11-27 19:07") + 24)
+        self.assertEqual(B.epoch("n/a"), 0)
+        self.assertEqual(B.epoch(""), 0)
+
+
+OK = """Boot recovery CUMULUS1: booted 11-27 19:07, last alive 11-26 18:29 (journal), off for 24.6 h.
+Ready after boot: DNS 0 s, CIRRUS 3 s, CUMULUS2 40 s, keys file 0 s, user manager 0 s.
+Ran since boot (12): alopecia-collect, cirrus-hoaleads, halftime-routing, foundation-renewal.
+Re-run after the outage (3): cirrus-autoupdate, cirrus-billwatch-approvals, cirrus-cloudflaredupdate.
+Skipped by the outage, left to their next run (1): shoredigest (next 12-01 08:30).
+2 private job(s) skipped, not re-run.
+CUMULUS2 model server answering (210 s).
+bill mail of 11-27 16:06 (during the downtime): request d40874bb330d sent_verified
+Bot commands since boot: 0. Telegram keeps bot messages 24 h, so any sent 11-26 18:29 to 11-26 19:07 are gone; check with Buddy.
+Everything checked is up."""
+
+BAD = OK.replace("Everything checked is up.",
+                 "⚠ alopecia-brief: catch-up run at boot ended exit-code (exit 1)\n"
+                 "⚠ bill mail of 11-28 10:05: request 8e787a3be282 is blocked_no_worker, not answered yet")
+
+
+class TelewardenView(unittest.TestCase):
+    def row(self, text):
+        return {"job": "boot_recovery", "text": text, "source": "cumulus1", "kind": None}
+
+    def test_clean_summary_is_info_not_a_case(self):
+        self.assertEqual(T.classify(self.row(OK)), ("info", []))
+
+    def test_each_problem_line_is_one_case(self):
+        kind, cases = T.classify(self.row(BAD))
+        self.assertEqual(kind, "warning")
+        self.assertEqual([c[1][:2] for c in cases], ["⚠ ", "⚠ "])
+        self.assertEqual(len(cases), 2)
+
+    def test_summary_may_be_held_not_forced_out_or_private(self):
+        self.assertIn("boot_recovery", O.HOLD_JOBS)
+        for text in (OK, BAD):
+            self.assertFalse(O.SEND_RE.search(text))
+            self.assertFalse(T.is_private(self.row(text)))
+
+
+class OncePerBoot(unittest.TestCase):
+    def test_boot_run_once_then_heartbeats(self):
+        with tempfile.TemporaryDirectory() as td:
+            with patch.object(B, "STATE", Path(td)), patch.object(B, "boot_time", return_value=1000), \
+                    patch.object(B, "run", return_value=0) as run:
+                B.auto()
+                B.auto()
+                self.assertEqual(run.call_count, 1)
+                self.assertTrue((Path(td) / "heartbeat").exists())
+            with patch.object(B, "STATE", Path(td)), patch.object(B, "boot_time", return_value=2000), \
+                    patch.object(B, "run", return_value=0) as run:
+                B.auto()
+                self.assertEqual(run.call_count, 1)
+
+    def test_heartbeat_before_boot_is_last_alive(self):
+        with tempfile.TemporaryDirectory() as td:
+            hb = Path(td) / "heartbeat"
+            hb.touch()
+            t = time.time() - 3600
+            import os
+            os.utime(hb, (t, t))
+            with patch.object(B, "STATE", Path(td)), patch.object(B, "DARWIN", True):
+                self.assertEqual(B.last_alive(time.time())[1], "heartbeat")
+                self.assertEqual(B.last_alive(t - 60)[1], "unknown, assumed 24 h")
+
+
+if __name__ == "__main__":
+    unittest.main()
