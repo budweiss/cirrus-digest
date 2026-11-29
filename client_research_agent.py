@@ -779,7 +779,10 @@ def _stuck(root, ledger, row, client, greeting, subject, problems, result, cost,
     intake_lifecycle.update(root, row['payload'], 'blocked_no_worker', 'cowork', BRIDGE_ACTION,
                             {'research_agent': {'outcome': 'stuck', 'reason': reason}})
     _notify(notify, "%s research agent could not answer %s's \"%s\": %s. "
-                    "It is in the Cowork help queue; no reply was sent." % (box, greeting, subject, reason))
+                    # S696: "It is in the Cowork help queue" read as handled; that chat only
+                    # records a blocker (metadata only), and Bill's 11-28 10:10 email sat 21 h.
+                    "It needs a Cowork session; the Server requests chat only records it. "
+                    "No reply was sent." % (box, greeting, subject, reason))
     return 'stuck'
 
 

@@ -76,6 +76,16 @@ STUCK_H = 72             # target is 24h; three days open means the fixer is stu
 # brief. It messages Buddy only once it has waited WAIT_H and is still happening.
 WAIT_H = 72
 WAITING_NOTE = "CIRRUS repair worker: outside its automatic repair scope, waiting for a session"
+# S696: Bill's 11-28 10:10 email waited 21 h. The research agent's one-off "could not answer"
+# Telegram became a case parked as waiting (72 h, and only if seen again within a day, which
+# a one-off message never is), and its 2-hour alert matched no warning word, so it made no
+# case. Each pass now reads both boxes' own record of client email (client_request_trace,
+# read-only, no model) and opens one needs-buddy case for a request still unanswered
+# CLIENT_WAIT_H after it arrived: no automated route is answering it. The case closes
+# itself when the trace shows an answer.
+CLIENT_WAIT_H = 6
+CLIENT_DAYS = 3
+CLIENT_DONE = ("sent_verified", "noted", "waiting_on_client")   # = client_research_agent.DONE
 WEEKLY_DAY, WEEKLY_HOUR = 6, 18   # Sunday 18:00: Buddy's "recap at the end of the week"
 SOURCE_ALARM_H = 1       # a source failing this long counts against the pass
 SILENT_H = 36            # a box that sends daily has stopped copying
@@ -567,6 +577,64 @@ def touch_case(cases, cid, row, item, now, cache, notices):
     return c
 
 
+def read_client_traces():
+    """Client requests of the last CLIENT_DAYS on both boxes (metadata and subjects only).
+    A box that cannot be read adds nothing; its outbox source alarm covers that."""
+    cmd = f"client_request_trace.py report --json --days {CLIENT_DAYS}"
+    out = []
+    for argv in ([sys.executable] + cmd.split(),
+                 SSH + ["-n", C1, "cd cirrus-digest && .venv/bin/python3 " + cmd]):
+        try:
+            r = subprocess.run(argv, capture_output=True, text=True, timeout=90, cwd=HERE)
+            if r.returncode == 0:
+                out += [t for t in json.loads(r.stdout or "[]") if isinstance(t, dict)]
+        except Exception:  # noqa: BLE001
+            pass
+    return out
+
+
+def client_waits(cases, traces, now, notices):
+    """S696: one needs-buddy case per client request unanswered CLIENT_WAIT_H after it
+    arrived; it is set verified when that box's trace shows an answer."""
+    rows = []
+    for t in traces:
+        try:
+            rows.append((time.mktime(time.strptime(t["arrived"], "%a %Y-%m-%d %H:%M")), t))
+        except (KeyError, TypeError, ValueError):
+            continue
+    latest = {}
+    for arrived, t in rows:
+        k = (t.get("host"), t.get("client"))
+        latest[k] = max(latest.get(k, 0), arrived)
+    for arrived, t in rows:
+        cid = "tw-client-" + hashlib.sha1(f"{t.get('host')}|{t.get('id')}".encode()).hexdigest()[:10]
+        c = cases.get(cid)
+        by = str(t.get("answered_by") or "")
+        # Only the fixed progress-check question went out ("nobody yet"): no answer until the
+        # client writes again, as in client_research_agent.alerts (S679).
+        question_only = by.startswith("nobody") and latest[(t.get("host"), t.get("client"))] == arrived
+        if not question_only and (t.get("state") in CLIENT_DONE or by):
+            if c and c["status"] != "verified":
+                note = "the client wrote again" if by.startswith("nobody") else "answered: " + (by or t["state"])
+                c.update(status="verified", fixed_at=now)
+                c["history"].append({"t": now, "status": "verified", "note": note[:200]})
+            continue
+        if c or now - arrived < CLIENT_WAIT_H * 3600:
+            continue
+        text = (f"Client email unanswered for {int((now - arrived) // 3600)} h: {t.get('client')}, "
+                f"\"{t.get('subject')}\" (arrived {t['arrived']} on {t.get('host')}). Now: {t.get('state')}, "
+                f"{_clip(str(t.get('next_action') or ''), 90)}. No automated route is answering it; "
+                "answer it from a Cowork session (client-email skill).")
+        cases[cid] = {
+            "id": cid, "source": "cumulus1" if t.get("host") == "CUMULUS1" else "cirrus",
+            "job": "client_request", "private": False, "title": _clip(text, 120), "sample": text[:500],
+            "first": now, "last": now, "count": 1, "days": {_day(now): 1}, "status": "needs-buddy",
+            "explanation": "From the box's client_request_trace: no verified reply and no worker owns it.",
+            "fixed_at": None,
+            "history": [{"t": now, "status": "needs-buddy", "note": f"unanswered past {CLIENT_WAIT_H} h"}]}
+        notices.append(f"Needs you, could not be corrected: {text} [{cid}]")
+
+
 def verify(cases, now):
     for c in cases.values():
         if (c["status"] == "fixed" and c.get("fixed_at")
@@ -577,8 +645,9 @@ def verify(cases, now):
 
 
 # ── one pass ─────────────────────────────────────────────────────────────────
-def run_pass(readers=None, now=None, send=None, record=None):
-    """readers: {source: fn(cursor) -> rows}. Returns (ok, summary)."""
+def run_pass(readers=None, now=None, send=None, record=None, clients=None):
+    """readers: {source: fn(cursor) -> rows}; clients: fn() -> client traces (S696).
+    Returns (ok, summary)."""
     now = time.time() if now is None else now
     if disabled():
         return True, "disabled"
@@ -637,6 +706,8 @@ def run_pass(readers=None, now=None, send=None, record=None):
                 if row["source"] in ("cirrus", "cumulus1") and row["job"] != "telewarden":
                     h["last_row"] = max(h.get("last_row") or 0, row["t"])
             cursors[src] = advance(cur, fresh)
+        if production or clients is not None:
+            client_waits(cases, (clients or read_client_traces)(), now, notices)
         verify(cases, now)
         _append("events.jsonl", events)
         _save("cases.json", cases)
