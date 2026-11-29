@@ -3,9 +3,9 @@
 # boot_recovery.py copied to ~/model-serving/boot-recovery/ (CUMULUS2 has no cirrus-digest
 # checkout). No box can ssh to CUMULUS2, so the summary stays in its logs/boot-recovery/;
 # CUMULUS1's run probes CUMULUS2's model server from outside.
-Description=Boot recovery (S694): check the box came back and catch up the downtime
+Description=Boot recovery (S695): check the box came back and catch up the downtime
 Wants=network-online.target
-After=network-online.target user@1000.service
+After=network-online.target
 
 [Service]
 Type=exec
@@ -13,8 +13,6 @@ User=buddy
 Group=buddy
 WorkingDirectory=/home/buddy/model-serving/boot-recovery
 Environment=HOME=/home/buddy
-Environment=XDG_RUNTIME_DIR=/run/user/1000
-Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus
 ExecStart=/usr/bin/python3 /home/buddy/model-serving/boot-recovery/boot_recovery.py
 RuntimeMaxSec=3600
 Nice=5

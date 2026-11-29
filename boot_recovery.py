@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-boot_recovery.py  (S694, 2026-11-28) -- after a boot, prove the box came back and
+boot_recovery.py  (S695, 2026-11-28) -- after a boot, prove the box came back and
 nothing the downtime missed is left undone
 ===============================================================================
 Buddy, 11-28: "there was power outage causing the server to go down unexpectly.
@@ -452,6 +452,8 @@ def deliver(host, text, problems, dry):
 
 # ── the run ───────────────────────────────────────────────────────────────────
 def run(dry=False, since=None):
+    if not DARWIN:      # systemctl --user from a system unit; buddy is uid 1001 on CUMULUS1, 1000 on CUMULUS2
+        os.environ.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
     host = host_name()
     cfg = HOSTS[host]
     boot = boot_time()
