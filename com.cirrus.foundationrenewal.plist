@@ -24,6 +24,7 @@
     </dict>
     <key>ProgramArguments</key>
     <array>
+        <string>/Users/buddy/projects/cirrus-digest/wait_for_credentials.sh</string>
         <string>/usr/bin/python3</string>
         <string>/Users/buddy/projects/cirrus-digest/renewal_recovery.py</string>
         <string>--job</string>

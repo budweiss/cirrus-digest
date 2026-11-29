@@ -2,20 +2,30 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>Label</key>
-    <string>com.cirrus.bot</string>
-    <key>ProgramArguments</key>
-    <array>
-        <string>/usr/bin/python3</string>
-        <string>/Users/buddy/projects/cirrus-digest/cirrus_bot.py</string>
-    </array>
-    <key>RunAtLoad</key>
-    <true/>
-    <key>KeepAlive</key>
-    <true/>
-    <key>StandardOutPath</key>
-    <string>/Users/buddy/projects/cirrus-digest/logs/bot.log</string>
-    <key>StandardErrorPath</key>
-    <string>/Users/buddy/projects/cirrus-digest/logs/bot-error.log</string>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>HOME</key>
+		<string>/Users/buddy</string>
+		<key>PATH</key>
+		<string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+	</dict>
+	<key>KeepAlive</key>
+	<true/>
+	<key>Label</key>
+	<string>com.cirrus.bot</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Users/buddy/projects/cirrus-digest/wait_for_credentials.sh</string>
+		<string>/usr/bin/python3</string>
+		<string>/Users/buddy/projects/cirrus-digest/cirrus_bot.py</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StandardErrorPath</key>
+	<string>/Users/buddy/projects/cirrus-digest/logs/bot-error.log</string>
+	<key>StandardOutPath</key>
+	<string>/Users/buddy/projects/cirrus-digest/logs/bot.log</string>
+	<key>UserName</key>
+	<string>buddy</string>
 </dict>
 </plist>
