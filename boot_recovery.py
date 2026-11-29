@@ -6,7 +6,7 @@ nothing the downtime missed is left undone
 Buddy, 11-28: "there was power outage causing the server to go down unexpectly.
 thinking we should have a start up routine to make sure everything comes up
 correctly and we go back and check for any missed requests durning the downtime"
-Audit of that outage: docs/evaluations/s694-boot-recovery/ in the Cowork repo.
+Audit of that outage: docs/evaluations/s695-boot-recovery/README.md in the Cowork repo.
 
 One run per boot on CUMULUS1, CUMULUS2 (systemd unit cowork-boot-recovery) and
 CIRRUS (LaunchDaemon com.cirrus.bootrecovery):
