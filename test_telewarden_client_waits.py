@@ -68,6 +68,14 @@ class ClientWaits(unittest.TestCase):
         self.assertEqual(cases[cid]["status"], "verified")
         self.assertEqual(cases[cid]["history"][-1]["note"], "the client wrote again")
 
+    def test_a_client_notice_is_not_dropped_by_the_daily_cap(self):
+        state = tw._load("state.json", {})
+        state["notified"] = {tw._day(NOW): tw.NOTIFY_PER_DAY}
+        tw._save("state.json", state)
+        self.run_pass([trace(tw.CLIENT_WAIT_H + 2)])
+        self.assertEqual(len(self.sent), 1)
+        self.assertFalse(tw.notify("an ordinary notice", send=lambda t: self.sent.append(t) or True, now=NOW))
+
     def test_the_11_28_stall_would_have_been_caught_the_same_day(self):
         # Bill's email arrived 10:10; with the 6 h wait it reaches Buddy by 16:15, not 21 h later.
         self.assertLessEqual(tw.CLIENT_WAIT_H, 8)

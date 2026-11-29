@@ -716,7 +716,7 @@ def run_pass(readers=None, now=None, send=None, record=None, clients=None):
     if production:
         renew_leases(health, now)
     for n in notices:
-        notify(n, send=send, now=now)
+        notify(n, send=send, now=now, capped="[tw-client-" not in n)
     maybe_weekly(now, send=send)
     bad = [s for s, h in health.items()
            if h.get("err_since") and now - h["err_since"] > SOURCE_ALARM_H * 3600]
@@ -882,8 +882,9 @@ def _parts(text, limit):
     return parts + ([cur] if cur else [])
 
 
-def notify(text, send=None, now=None, limit=1500):
+def notify(text, send=None, now=None, limit=1500, capped=True):
     """One notice to Buddy, capped per day. Returns True if every part was sent.
+    S697: a waiting client's notice (capped=False) is counted but never dropped by the cap.
     S664: a notice longer than limit goes in numbered parts. It was cut off with
     "(truncated; full text on CIRRUS)", and the 11-16 recap lost its last items."""
     now = time.time() if now is None else now
@@ -893,7 +894,7 @@ def notify(text, send=None, now=None, limit=1500):
         state = _load("state.json", {})
         sent = state.setdefault("notified", {})
         day = _day(now)
-        if sent.get(day, 0) >= NOTIFY_PER_DAY:
+        if capped and sent.get(day, 0) >= NOTIFY_PER_DAY:
             return False
         sent[day] = sent.get(day, 0) + 1
         state["notified"] = dict(sorted(sent.items())[-7:])
