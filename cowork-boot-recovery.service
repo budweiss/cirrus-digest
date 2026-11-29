@@ -9,6 +9,8 @@ After=network-online.target cumulus-creds-materialize.service
 [Service]
 # exec, not oneshot: multi-user.target must not wait the up-to-45 minutes this can take.
 Type=exec
+# active (exited) after the boot run, failed if it crashed: what placement-audit reads
+RemainAfterExit=yes
 User=buddy
 Group=buddy
 WorkingDirectory=/home/buddy/cirrus-digest

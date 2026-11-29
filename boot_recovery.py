@@ -582,18 +582,25 @@ def run(dry=False, since=None):
     return 0                                     # problems travel in the summary, not as a failed unit
 
 
-def auto():
-    """CIRRUS: every 10 min. Heartbeat, or the boot run once per boot."""
+def first_run_this_boot():
+    """Mark this boot as handled; False if it already was. Marked before the run, so a
+    crash or a manual restart never repeats a summary (or re-opens a case set fixed)."""
     STATE.mkdir(parents=True, exist_ok=True)
     mark, boot = STATE / "booted", boot_time()
     try:
-        done = int(mark.read_text().strip())
+        if int(mark.read_text().strip()) == boot:
+            return False
     except (OSError, ValueError):
-        done = 0
-    if done == boot:
+        pass
+    mark.write_text(f"{boot}\n")
+    return True
+
+
+def auto():
+    """CIRRUS: every 10 min. Heartbeat, or the boot run once per boot."""
+    if not first_run_this_boot():
         (STATE / "heartbeat").touch()
         return 0
-    mark.write_text(f"{boot}\n")                # a crash must not repeat the run every 10 min
     try:
         return run()
     finally:
@@ -606,7 +613,11 @@ def main(argv):
     since = None
     if "--since" in argv:
         since = datetime.strptime(argv[argv.index("--since") + 1], "%Y-%m-%d %H:%M").timestamp()
-    return run(dry="--dry-run" in argv, since=since)
+    dry = "--dry-run" in argv
+    if not (dry or since) and not first_run_this_boot():
+        print("boot recovery already ran this boot; use --dry-run [--since] to look again")
+        return 0
+    return run(dry=dry, since=since)
 
 
 if __name__ == "__main__":

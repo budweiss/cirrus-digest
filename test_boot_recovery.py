@@ -97,6 +97,16 @@ class OncePerBoot(unittest.TestCase):
                 B.auto()
                 self.assertEqual(run.call_count, 1)
 
+    def test_unit_start_runs_once_per_boot_but_dry_runs_always_look(self):
+        with tempfile.TemporaryDirectory() as td:
+            with patch.object(B, "STATE", Path(td)), patch.object(B, "boot_time", return_value=1000), \
+                    patch.object(B, "run", return_value=0) as run:
+                B.main([])
+                B.main([])
+                B.main(["--dry-run"])
+                self.assertEqual(run.call_count, 2)
+                self.assertEqual(run.call_args_list[1].kwargs, {"dry": True, "since": None})
+
     def test_heartbeat_before_boot_is_last_alive(self):
         with tempfile.TemporaryDirectory() as td:
             hb = Path(td) / "heartbeat"

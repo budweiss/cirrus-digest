@@ -9,6 +9,8 @@ After=network-online.target
 
 [Service]
 Type=exec
+# active (exited) after the boot run, failed if it crashed: what placement-audit reads
+RemainAfterExit=yes
 User=buddy
 Group=buddy
 WorkingDirectory=/home/buddy/model-serving/boot-recovery
