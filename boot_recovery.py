@@ -26,8 +26,9 @@ On CUMULUS1 it then writes /run/cowork-boot-recovery/settled; Skywarden's unit
 waits for that (at most 20 min after boot) so its first pass reads a caught-up
 ledger with a fresh lease. On 11-27 it ran 90 s after boot, flagged ~20 jobs that
 were still catching up, and its summary went out by Telegram.
-CUMULUS2 has no Telegram path and no box can ssh to it, so it keeps its summary in
-logs/boot-recovery/; CUMULUS1 probes it from outside.
+CUMULUS2 has no Telegram path, so it keeps its summary in logs/boot-recovery/.
+CUMULUS1 checks its model server and reads that summary over the private link with
+a key that can do nothing else (S696, C2_READ below).
 
   python3 boot_recovery.py             the boot run
   python3 boot_recovery.py --dry-run   read-only: no re-runs, nothing held or sent
@@ -420,6 +421,40 @@ def cumulus2_model(deadline):
         time.sleep(15)
 
 
+# S696: CUMULUS2's authorized_keys pins this key to from="192.168.100.10" (the private
+# link), restrict, and a forced command that prints "boot <btime> written <mtime>"
+# and then its last-summary.txt. Whatever command is asked for, that is all it runs.
+C2_READ = ["ssh", "-n", "-T", "-i", str(Path.home() / ".ssh" / "boot_recovery_c2"),
+           "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
+           "-o", "ConnectTimeout=8", "buddy@192.168.100.11"]
+
+
+def c2_read(rc, out, start):
+    """The forced command's output -> (final, info lines, problem lines). Not final while
+    CUMULUS2 rebooted in this downtime and its boot run has not written a summary yet."""
+    head, _, body = out.partition("\n")
+    m = re.fullmatch(r"boot (\d+) written (\d+)", head.strip())
+    if rc != 0 or not m:
+        return False, [], [f"⚠ CUMULUS2's boot summary unreadable over the private link (ssh exit {rc})"]
+    boot, written = int(m[1]), int(m[2])
+    if written < boot:
+        return False, [], [f"⚠ CUMULUS2 has no boot summary yet for its boot at {hhmm(boot)}"]
+    if boot < start:                             # it stayed up: its summary is of an older boot
+        return True, [f"CUMULUS2 stayed up (booted {hhmm(boot)}), so it has no new boot summary."], []
+    warns = ["⚠ CUMULUS2: " + l.lstrip("⚠️ ").strip() for l in body.splitlines() if l.startswith("⚠")]
+    info = (f"CUMULUS2's own boot summary (booted {hhmm(boot)}, written {hhmm(written)}): "
+            + (f"{len(warns)} line(s) below." if warns else "everything checked is up."))
+    return True, [info], warns
+
+
+def cumulus2_summary(deadline, start):
+    while True:
+        final, info, probs = c2_read(*sh(C2_READ, 30), start)
+        if final or time.time() >= deadline:
+            return info, probs
+        time.sleep(30)
+
+
 # ── 5. deliver ────────────────────────────────────────────────────────────────
 def deliver(host, text, problems, dry):
     STATE.mkdir(parents=True, exist_ok=True)
@@ -563,6 +598,11 @@ def run(dry=False, since=None):
     if host == "cumulus1":
         line = cumulus2_model(time.time() + (60 if since else 360))
         (problems if line.startswith("⚠") else out).append(line)
+        # its own run may finish after ours: wait for it until Skywarden's 20-minute cap
+        info, probs = cumulus2_summary(time.time() + 60 if since else max(time.time() + 120, boot + SETTLE_S),
+                                       start)
+        out += info
+        problems += probs
     if cfg["intake"]:
         lines, probs = request_lines(cfg, start, boot)
         out += lines

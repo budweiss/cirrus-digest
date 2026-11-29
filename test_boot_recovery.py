@@ -83,6 +83,48 @@ class TelewardenView(unittest.TestCase):
             self.assertFalse(T.is_private(self.row(text)))
 
 
+class Cumulus2Summary(unittest.TestCase):
+    """S696: CUMULUS1 reads CUMULUS2's summary through a forced command."""
+    START, BOOT = int(ts("2026-11-26 18:30")), int(ts("2026-11-27 19:07"))   # the command prints whole seconds
+    C2_OK = "Boot recovery CUMULUS2: booted 11-27 19:07, ...\nNo scheduled run fell inside the downtime.\nEverything checked is up.\n"
+
+    def read(self, rc, out):
+        return B.c2_read(rc, out, self.START)
+
+    def test_this_boots_summary_is_read_and_clean_is_not_a_case(self):
+        final, info, probs = self.read(0, f"boot {self.BOOT} written {self.BOOT + 300}\n{self.C2_OK}")
+        self.assertTrue(final)
+        self.assertEqual(probs, [])
+        self.assertIn("everything checked is up", info[0])
+        self.assertEqual(T.warning_items(OK.replace("Everything checked is up.", info[0])), [])
+
+    def test_its_problem_lines_become_ours(self):
+        out = f"boot {self.BOOT} written {self.BOOT + 300}\n" + self.C2_OK.replace(
+            "Everything checked is up.", "⚠ ssh.service is failed\n⚠ CUMULUS1 unreachable after 600 s")
+        final, info, probs = self.read(0, out)
+        self.assertTrue(final)
+        self.assertEqual(probs, ["⚠ CUMULUS2: ssh.service is failed", "⚠ CUMULUS2: CUMULUS1 unreachable after 600 s"])
+        self.assertIn("2 line(s)", info[0])
+
+    def test_not_written_yet_or_unreadable_keeps_trying_then_warns(self):
+        self.assertEqual(self.read(0, f"boot {self.BOOT} written {self.START}\nold text\n")[:2], (False, []))
+        self.assertEqual(self.read(255, "")[:2], (False, []))
+        self.assertIn("unreadable", self.read(255, "")[2][0])
+        self.assertIn("unreadable", self.read(0, "Permission denied\n")[2][0])
+
+    def test_box_that_stayed_up_has_no_new_summary_and_no_case(self):
+        old = self.START - 86400
+        final, info, probs = self.read(0, f"boot {old} written {old + 300}\n⚠ an old problem\n")
+        self.assertTrue(final)
+        self.assertEqual(probs, [])
+        self.assertEqual(T.warning_items(info[0]), [])
+
+    def test_only_the_dedicated_key_is_offered(self):
+        self.assertIn("IdentitiesOnly=yes", B.C2_READ)
+        self.assertIn("StrictHostKeyChecking=yes", B.C2_READ)
+        self.assertTrue(B.C2_READ[B.C2_READ.index("-i") + 1].endswith("/.ssh/boot_recovery_c2"))
+
+
 class OncePerBoot(unittest.TestCase):
     def test_boot_run_once_then_heartbeats(self):
         with tempfile.TemporaryDirectory() as td:
