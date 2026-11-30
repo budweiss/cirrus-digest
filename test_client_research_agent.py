@@ -324,6 +324,27 @@ class Agent(unittest.TestCase):
                   send=lambda *a: True, verify=lambda *a: None, notify=notes.append)
         self.assertTrue(notes[0].startswith('CIRRUS research agent'))
 
+    def test_two_stuck_requests_with_one_subject_get_two_telewarden_cases(self):
+        # S699: case tw-87a890cd3e merged Bill's 07:23 and 10:10 "Re: Research" requests.
+        import telewarden as tw
+        import telegram_outbox
+        self.held(mid='<m1>'); self.held(mid='<m2>')
+        notes = []
+        rows = A.candidates(self.root, CFG, A.Ledger(self.root))
+        self.assertEqual(len(rows), 2)
+        for row in rows:
+            A.process(self.root, CFG, row, 'k', {}, run=fake_run([{'status': 'stuck', 'stuck_reason': 'no source'}], []),
+                      send=lambda *a: True, verify=lambda *a: None, notify=notes.append)
+            self.assertIn('[request %s]' % row['id'][:12], notes[-1])
+        self.assertEqual(len(notes), 2)
+        for note in notes:
+            self.assertTrue(telegram_outbox.SEND_RE.search(note))   # still held for Telewarden first
+        case = lambda note: tw.classify({'job': 'client_research_agent', 'text': note, 'source': 'cumulus1'})
+        ids = [case(note)[1][0][0] for note in notes]
+        self.assertEqual([case(note)[0] for note in notes], ['warning', 'warning'])
+        self.assertNotEqual(ids[0], ids[1])
+        self.assertEqual(case(notes[0])[1][0][0], ids[0])   # the same request again stays one case
+
     def responses(self, provider, replies, creds):
         bodies = []
         class Reply:

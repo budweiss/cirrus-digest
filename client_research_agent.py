@@ -782,7 +782,9 @@ def _stuck(root, ledger, row, client, greeting, subject, problems, result, cost,
                     # S696: "It is in the Cowork help queue" read as handled; that chat only
                     # records a blocker (metadata only), and Bill's 11-28 10:10 email sat 21 h.
                     "It needs a Cowork session; the Server requests chat only records it. "
-                    "No reply was sent." % (box, greeting, subject, reason))
+                    # S699: Telewarden case tw-87a890cd3e merged two requests with one subject;
+                    # the tag gives each request its own case (telewarden.norm keeps it).
+                    "No reply was sent. [request %s]" % (box, greeting, subject, reason, row['id'][:12]))
     return 'stuck'
 
 

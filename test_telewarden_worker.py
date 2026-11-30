@@ -201,6 +201,23 @@ class WorkerTests(unittest.TestCase):
         lines, att = tw.brief_lines()
         self.assertTrue(any(l.startswith('• Waiting for a session (3)') for l in lines))
 
+    def test_committed_regression_tests_leave_loaded_modules_alone(self):
+        # S699: a generated regression test left a job_status stub in sys.modules,
+        # so this file failed whenever it ran in the same process after it.
+        import runpy, sys
+        import job_status  # noqa: F401  make sure the real module is loaded first
+        here = Path(__file__).resolve().parent
+        files = sorted(here.glob('test_telewarden_regression_*.py'))
+        self.assertTrue(files)
+        before = dict(sys.modules)
+        cwd = os.getcwd(); os.chdir(here)
+        try:
+            for f in files: runpy.run_path(str(f), run_name='telewarden_regression_probe')
+        finally:
+            os.chdir(cwd)
+        changed = [k for k, m in before.items() if sys.modules.get(k) is not m]
+        self.assertEqual(changed, [], 'a regression test replaced or removed loaded modules')
+
     def test_cloud_cannot_review_its_own_proposal(self):
         p=Path(self.tmp.name);(p/'telegram_outbox.py').write_text('x=1\n')
         routes=[]

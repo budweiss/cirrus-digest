@@ -80,6 +80,15 @@ class ClientWaits(unittest.TestCase):
         # Bill's email arrived 10:10; with the 6 h wait it reaches Buddy by 16:15, not 21 h later.
         self.assertLessEqual(tw.CLIENT_WAIT_H, 8)
 
+    def test_each_stuck_request_keeps_its_own_case(self):
+        # S699: tw-87a890cd3e merged Bill's 07:23 and 10:10 requests with one subject.
+        text = ('CUMULUS research agent could not answer Bill\'s "Re: Research": ' + 'no source. ' * 20 +
+                'No reply was sent. [request %s]')
+        first, second = tw.norm(text % "8e787a3be282"), tw.norm(text % "0c1f2d3e4a5b")
+        self.assertNotEqual(first, second)
+        self.assertEqual(first, tw.norm(text % "8e787a3be282"))
+        self.assertEqual(tw.norm("job failed abc1234def"), tw.norm("job failed 9f8e7d6c5b"))  # other ids still fold
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -338,8 +338,18 @@ def advance(cursor, fresh):
 
 
 # ── sorting ──────────────────────────────────────────────────────────────────
+# S699: Bill's 07:23 and 10:10 "Re: Research" requests shared case tw-87a890cd3e, because
+# the hex rule in norm() folds every id to <id>. A client request tag keeps its id, spelled
+# with letters and moved to the front so neither that rule nor the 160-character cut drops it.
+REQUEST_TAG_RE = re.compile(r"\[request ([0-9a-f]{12})\]")
+_HEX_LETTERS = str.maketrans("0123456789", "ghijklmnop")
+
+
 def norm(s):
     s = s.lower()
+    tag = REQUEST_TAG_RE.search(s)
+    if tag:
+        s = "request" + tag[1].translate(_HEX_LETTERS) + " " + s.replace(tag[0], " ")
     s = re.sub(r"https?://\S+", "<url>", s)
     s = re.sub(r"[*_`]", "", s)
     s = re.sub(r"\b[0-9a-f]{7,}\b", "<id>", s)
