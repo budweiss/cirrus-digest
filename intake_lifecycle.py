@@ -112,6 +112,15 @@ def update(root, row, state, owner, next_action, evidence=None):
         if not db.execute('UPDATE requests SET state=?,owner=?,next_action=?,updated=?,evidence=? WHERE id=?',
             (state, owner, next_action, time.time(), json.dumps(evidence or {}), key)).rowcount:
             raise ValueError('Unknown request')
+    # A verified reply may be completed by the research agent or a Cowork
+    # session, outside intake._settle_tickets(). Keep the legacy ticket queue
+    # in sync here too, but only after update() has required an actual Sent Mail
+    # receipt. ticket_resolve_request matches the original Message-ID and never
+    # closes a different request in the same thread.
+    if state == 'sent_verified':
+        import dev_loop
+        dev_loop.ticket_resolve_request(
+            [row[4]], 'Actual Sent Mail verified by intake lifecycle receipt', root)
 
 
 def finish(root, row, rec):
