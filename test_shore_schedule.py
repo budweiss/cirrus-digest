@@ -128,6 +128,28 @@ class ShoreChecks(unittest.TestCase):
         rent={'url':'https://example.com/rent','text':'Synthetic weekly rent $2,500 in season.'}
         self.assertEqual(S.unverified_amounts('Wildwood $300,000 asking; rent $2,500; budget under $500,000; $412,000 elsewhere.',[SOURCE,rent],[ROW],None),['$412,000'])
 
+    def test_short_tax_quote_withholds_that_notice_not_all(self):
+        # S702: 11-30 had 6 notices, 2 with quotes under 30 characters, and the
+        # whole step raised tax_notice_evidence, so no notice ever reached the digest.
+        lines=['Synthetic Borough of Wildwood notice of tax sale number %d to be held 2026-12-1%d at borough hall.'%(i,i) for i in range(6)]
+        source={'url':'https://example.com/tax','title':'Synthetic tax sale','text':' '.join(lines)}
+        notices=[{'url':source['url'],'quote':line,'summary':'Synthetic Wildwood tax sale; lien amounts unverified.'} for line in lines]
+        notices[1]['quote']='notice of tax sale';notices[4]['quote']='Wildwood notice of tax sale'
+        approve='{"approved":true,"problems":[]}'
+        def run(replies):
+            sent=[];it=iter(replies)
+            def call(action,prompt):sent.append(prompt);return next(it)
+            with patch.object(S.media,'call',side_effect=call):return S.tax_notices([source]),sent
+        taxes,sent=run([json.dumps({'notices':notices,'coverage':'Synthetic coverage.'}),approve])
+        self.assertEqual([n['quote'] for n in taxes['notices']],[lines[i] for i in (0,2,3,5)])
+        self.assertEqual(taxes['withheld'],2);self.assertEqual(len(sent),2)
+        # Only the kept notices go to the independent review.
+        self.assertNotIn('"notice of tax sale"',sent[1]);self.assertIn(lines[5],sent[1].split('"candidate"')[1])
+        # A malformed packet and a failed review still withhold the whole step.
+        with self.assertRaisesRegex(ValueError,'tax_notice_schema'):run([json.dumps({'notices':notices+[notices[0]]})])
+        with self.assertRaisesRegex(ValueError,'tax_notice_review_failed'):
+            run([json.dumps({'notices':notices}),'{"approved":false,"problems":["past sale called upcoming"]}'])
+
     def test_uncertain_delivery_never_sends_again(self):
         import io,shore_digest_send as sender
         date=S.datetime.now(S.NY).date().isoformat()
