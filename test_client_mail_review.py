@@ -121,11 +121,34 @@ class ReviewTests(unittest.TestCase):
 
     def test_partial_fetch_cannot_report_complete(self):
         mail=MagicMock();mail.select.return_value=('OK',[])
-        mail.uid.side_effect=[('OK',[b'1']),('OK',[b'1 (RFC822.SIZE 999)']),('OK',[(b'meta',b'partial')])]
+        mail.uid.side_effect=[('OK',[b'1']),('OK',[b'1 (RFC822.SIZE 999)']),
+                              ('OK',[(b'meta',b'partial')]),('OK',[(b'meta',b'partial')])]
         with tempfile.TemporaryDirectory() as tmp:
             packet=review.collect(mail,['client@example.test'],'owner@example.test','01-Jan-2026',Path(tmp),'fixture')
             self.assertFalse(packet['search_complete'])
             self.assertEqual(packet['errors'], ['incomplete_message_fetch'])
+
+    def test_transient_partial_body_is_retried_without_accepting_a_prefix(self):
+        raw=message('Complete request body.','client@example.test','owner@example.test').as_bytes()
+        mail=MagicMock();mail.select.return_value=('OK',[])
+        body_calls=0
+        search_calls=0
+        def uid(command,*args):
+            nonlocal body_calls, search_calls
+            if command=='search':
+                search_calls+=1
+                return 'OK',[b'1'] if search_calls==1 else [b'']
+            if args[-1]=='(RFC822.SIZE)':return 'OK',[f'1 (RFC822.SIZE {len(raw)})'.encode()]
+            if args[-1]=='(BODY.PEEK[])':
+                body_calls+=1
+                return 'OK',[(b'meta',b'prefix' if body_calls==1 else raw)]
+            raise AssertionError('unexpected IMAP operation')
+        mail.uid.side_effect=uid
+        with tempfile.TemporaryDirectory() as tmp:
+            packet=review.collect(mail,['client@example.test'],'owner@example.test','01-Jan-2026',Path(tmp),'fixture')
+        self.assertTrue(packet['search_complete'])
+        self.assertEqual(body_calls,2)
+        self.assertEqual(packet['messages'][0]['sha256'],review.digest(raw))
 
     def test_collector_reports_only_allowlisted_failure_codes(self):
         mail=MagicMock();mail.select.side_effect=ValueError('PRIVATE IMAP diagnostic')

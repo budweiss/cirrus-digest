@@ -104,6 +104,16 @@ def write_private(path, data):
         f.write(data)
 
 
+def fetch_complete_body(mail, uid, size):
+    """Read-only BODY.PEEK retry, accepting bytes only when size matches exactly."""
+    for _ in range(2):
+        status, data = mail.uid('fetch', uid, '(BODY.PEEK[])')
+        raw = b''.join(p[1] for p in data or [] if isinstance(p, tuple))
+        if status == 'OK' and raw and len(raw) == size:
+            return raw
+    raise CollectionError('incomplete_message_fetch')
+
+
 def collect(mail, addresses, mailbox, since, directory, client):
     addresses = {a.lower() for a in addresses}
     packet = {'version': 1, 'client': client, 'mailbox': mailbox.lower(),
@@ -141,10 +151,7 @@ def collect(mail, addresses, mailbox, since, directory, client):
                 total_bytes += size
                 if total_bytes > MAX_REVIEW_TOTAL_BYTES:
                     raise CollectionError('total_size_limit')
-                status, data = mail.uid('fetch', uid, '(BODY.PEEK[])')
-                raw = b''.join(p[1] for p in data or [] if isinstance(p, tuple))
-                if status != 'OK' or not raw or len(raw) != size:
-                    raise CollectionError('incomplete_message_fetch')
+                raw = fetch_complete_body(mail, uid, size)
                 msg = email.message_from_bytes(raw, policy=policy.default)
                 sender = parseaddr(str(msg.get('From', '')))[1].lower()
                 dests = {a.lower() for _, a in getaddresses(
