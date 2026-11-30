@@ -158,6 +158,20 @@ class ShoreChecks(unittest.TestCase):
             candidate=prompt.split('"candidate"')[1]
             self.assertIn(line,candidate);self.assertEqual(sum(l in candidate for l in lines),1)
 
+    def test_tax_quote_joined_with_ellipsis_checks_each_part(self):
+        # S703: the town and sale date sit apart in real notices, and a contiguous quote
+        # carried neither, so the review rejected it. A quote may join exact excerpts
+        # with ...; every part must be exact source text of at least 4 characters.
+        text='Borough of Wildwood. Public notice is given. The annual tax sale will be held December 10, 2026 at 10 AM.'
+        source={'url':'https://example.com/tax','title':'Synthetic tax sale','text':text}
+        def notice(q):return {'url':source['url'],'quote':q,'summary':'Synthetic Wildwood tax sale; amounts unverified.'}
+        good=notice('Borough of Wildwood ... annual tax sale will be held December 10, 2026')
+        reworded=notice('Borough of Wildwood ... annual tax sale will be held on December 10, 2026')
+        tiny=notice('Borough of Wildwood ... 10 ... the annual tax sale will be held')
+        replies=[json.dumps({'notices':[good,reworded,tiny],'coverage':'Synthetic.'}),'{"approved":true,"problems":[]}']
+        with patch.object(S.media,'call',side_effect=replies):taxes=S.tax_notices([source])
+        self.assertEqual(taxes['notices'],[good]);self.assertEqual((taxes['withheld'],taxes['rejected']),(2,0))
+
     def test_uncertain_delivery_never_sends_again(self):
         import io,shore_digest_send as sender
         date=S.datetime.now(S.NY).date().isoformat()

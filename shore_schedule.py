@@ -225,7 +225,11 @@ def tax_notices(sources):
     prompt=RULES+'\nExtract only current municipal tax-lien sale notices and explicit property-specific tax liens. '
     prompt+='Tax certificates are not ownership of a house. Never infer an absence of liens. '
     prompt+='No general legal, deposit or redemption claims. Return JSON {"notices":[{"url":"offered source URL",'
-    prompt+='"quote":"exact contiguous excerpt", "summary":"town, source-supported sale date or lien, and verification gaps; at most 60 words"}],'
+    # S703: the quote is the only text of a notice the digest carries, and the
+    # review rejected notices whose quote named neither the town nor the date.
+    prompt+='"quote":"exact excerpt, 30-900 characters, naming the municipality and the sale date or lien; '
+    prompt+='where they are apart, join exact excerpts with ... and nothing else", '
+    prompt+='"summary":"town, source-supported sale date or lien, and verification gaps; at most 60 words"}],'
     prompt+='"coverage":"limits of what was checked"}. At most six notices. If none verified, use an empty array.\n'+json.dumps(evidence)
     data=parse(media.call('prompt',prompt=prompt));notices=data.get('notices')
     if not isinstance(notices,list) or len(notices)>6:raise ValueError('tax_notice_schema')
@@ -236,7 +240,10 @@ def tax_notices(sources):
     def verified(row):
         if not isinstance(row,dict) or not isinstance(row.get('url'),str):return False
         q=row.get('quote');s=offered.get(row['url'])
-        return bool(s) and isinstance(q,str) and 30<=len(q)<=900 and q in s['text'] and isinstance(row.get('summary'),str)
+        if not(s and isinstance(q,str) and 30<=len(q)<=900 and isinstance(row.get('summary'),str)):return False
+        # S703: each part of a quote joined with ... must itself be exact source text.
+        parts=[p.strip() for p in re.split(r'\.\.\.|…',q) if p.strip()]
+        return bool(parts) and all(len(p)>=4 and p in s['text'] for p in parts)
     kept=[row for row in notices if verified(row)]
     def approved(rows):
         try:check=parse(media.call('prompt',prompt=RULES+'\nReview these tax-sale observations. Reject wrong towns, past notices called upcoming, '
