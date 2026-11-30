@@ -181,9 +181,8 @@ The controller handles model availability; do not request model downloads.
   distinctly from everything else in this repo.
 - A monthly cap gates whether a run's reasoning pass happens at all
   (`alopecia_agent/budget.py`) — when it's hit, the run sends one
-  Telegram note explaining why and does nothing else that day. The
-  placeholder cap in `budget.py` needs Buddy's real number before this
-  agent runs unattended (see the build's own dry-run checklist).
+  Telegram note explaining why and does nothing else that day. Buddy set
+  the cap to $50 a month on 2026-11-30.
 
 ## 6. Secrets
 

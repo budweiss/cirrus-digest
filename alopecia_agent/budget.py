@@ -8,9 +8,7 @@ session_id when none is given separately, so llm_budget.session_spent()
 already isolates this agent's spend from everything else in the same file
 with no new plumbing.
 
-MONTHLY_CAP_USD is a placeholder -- Buddy sets the real number before this
-agent is armed to run unattended (see alopecia_agent/CLAUDE.md and the
-build's own dry-run step).
+MONTHLY_CAP_USD is Buddy's number: $50/month since 2026-11-30 (S703).
 """
 import json
 import sys
@@ -24,13 +22,9 @@ import llm_budget  # noqa: E402
 CREDS_PATH = PROJECT_DIR / "config" / "credentials.json"
 TASK = "alopecia-agent"
 
-MONTHLY_CAP_USD = 30.00  # S177: reasoned, not confirmed -- agent.py caps each
-                        # daily pass at $2.00 (EST_COST_PER_RUN_USD), so 30
-                        # days at the ceiling would be $60/mo; $30 lands at
-                        # half that as a real circuit breaker without being
-                        # so tight it stalls on a normal month. Buddy should
-                        # still confirm or adjust this before arming -- it's
-                        # his money, this is a reasoned default, not his answer.
+MONTHLY_CAP_USD = 50.00  # S703: Buddy raised it from $30 on 2026-11-30, after
+                        # November's $31.68 stopped the daily runs from about
+                        # 11-26. Each pass is still capped at $2.00 in agent.py.
 
 
 def _load_creds(path=None):
