@@ -158,19 +158,22 @@ class ShoreChecks(unittest.TestCase):
             candidate=prompt.split('"candidate"')[1]
             self.assertIn(line,candidate);self.assertEqual(sum(l in candidate for l in lines),1)
 
-    def test_tax_quote_joined_with_ellipsis_checks_each_part(self):
-        # S703: the town and sale date sit apart in real notices, and a contiguous quote
-        # carried neither, so the review rejected it. A quote may join exact excerpts
-        # with ...; every part must be exact source text of at least 4 characters.
-        text='Borough of Wildwood. Public notice is given. The annual tax sale will be held December 10, 2026 at 10 AM.'
-        source={'url':'https://example.com/tax','title':'Synthetic tax sale','text':text}
-        def notice(q):return {'url':source['url'],'quote':q,'summary':'Synthetic Wildwood tax sale; amounts unverified.'}
-        good=notice('Borough of Wildwood ... annual tax sale will be held December 10, 2026')
-        reworded=notice('Borough of Wildwood ... annual tax sale will be held on December 10, 2026')
-        tiny=notice('Borough of Wildwood ... 10 ... the annual tax sale will be held')
-        replies=[json.dumps({'notices':[good,reworded,tiny],'coverage':'Synthetic.'}),'{"approved":true,"problems":[]}']
-        with patch.object(S.media,'call',side_effect=replies):taxes=S.tax_notices([source])
-        self.assertEqual(taxes['notices'],[good]);self.assertEqual((taxes['withheld'],taxes['rejected']),(2,0))
+    def test_tax_packet_skips_sheriff_listings_with_lien_wording(self):
+        # S703: 11-30 all 6 offered pages were sheriff foreclosure listings matched on
+        # lien wording; the review approved 2 alone, so they would have reached the
+        # digest as verified tax-sale notices. Only pages announcing a tax sale go in.
+        sheriff={'url':'https://example.com/sheriff/1','title':'Synthetic sheriff sale',
+                 'text':'Sheriff sale of 12 Synthetic Ave, Wildwood. Upset amount on file. Sold subject to municipal liens and tax liens of record.'}
+        tax={'url':'https://example.com/tax','title':'Synthetic tax sale',
+             'text':'Borough of Wildwood notice of tax sale to be held December 10, 2026 at borough hall.'}
+        with patch.object(S.media,'call',side_effect=AssertionError('no model call')):
+            self.assertEqual(S.tax_notices([sheriff])['notices'],[])
+        sent=[]
+        def call(action,prompt):
+            sent.append(prompt);return '{"notices":[],"coverage":"Synthetic."}' if len(sent)==1 else '{"approved":true,"problems":[]}'
+        with patch.object(S.media,'call',side_effect=call):S.tax_notices([sheriff,tax])
+        self.assertIn(tax['url'],sent[0]);self.assertNotIn(sheriff['url'],sent[0])
+        self.assertIn('sheriff or mortgage foreclosure sales presented as tax-lien sales',sent[1])
 
     def test_uncertain_delivery_never_sends_again(self):
         import io,shore_digest_send as sender
