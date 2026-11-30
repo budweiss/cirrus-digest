@@ -24,6 +24,14 @@
         "scope": "Mark Tilbury public-video evidence and existing businessidea criteria through the existing cloud Claude/Kimi scorer",
         "user_answer": "Allow the existing cloud scorer"
       }
+    },
+    "robonuggets": {
+      "name": "Jay E | RoboNuggets",
+      "handle": "@RoboNuggets",
+      "channel_id": "UCgscS8mBsQZ5sFRkJIFWD7Q",
+      "lane": "hardware",
+      "why": "Buddy authorized this named video and targeted future technical-learning uploads; no historical channel backfill. Compare general-agent skills and instruction maintenance with existing Cowork workflows.",
+      "verified": "2026-11-29: identity registered in docs/CREATOR-REVIEWS.md; exact video identity rechecked before review"
     }
   },
   "videos": [
@@ -2105,6 +2113,17 @@
       "date_verified": false,
       "tab": "videos",
       "priority": 3
+    },
+    {
+      "video_id": "IMSYKloMFrE",
+      "title": "Anthropic's Engineers Stopped Building AI Agents (Here's What They Build Instead)",
+      "creator": "robonuggets",
+      "channel_id": "UCgscS8mBsQZ5sFRkJIFWD7Q",
+      "url": "https://www.youtube.com/watch?v=IMSYKloMFrE",
+      "published": "2026-11-23",
+      "date_verified": false,
+      "priority": 0.5,
+      "tab": "videos"
     }
   ],
   "scope": "Alex entire public catalog; Mark named priority plus exact 30-day window. Approximate dates are only prioritization hints; verify before review. Mark older Shorts are metadata checks, not reviews."
