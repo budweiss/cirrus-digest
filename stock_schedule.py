@@ -1060,9 +1060,90 @@ def dispatch(job,live=False):
         return result
 
 
+def selftest():
+    # observation_view: picks decision fields + observation fields, evidence optional.
+    row={'decision':{'ticker':'ABC','action':'BUY','decided_at':'2026-01-01','reason':'r','valuation':'v',
+                     'counterargument':'c','exit_trigger':'e','evidence':[{'id':'d1','quote':'q'}]},
+        'scheduled_review':'2026-01-22','observed_on':'2026-01-22','observed_late':False,
+        'comparison_available':True,'price_return_percent':'1.00','spy_price_return_percent':'0.50',
+        'excess_percentage_points':'0.50'}
+    view=observation_view(row)
+    assert view['ticker']=='ABC' and view['evidence']==[{'id':'d1','quote':'q'}],'observation_view_evidence_true'
+    view_no_evidence=observation_view(row,evidence=False)
+    assert 'evidence' not in view_no_evidence,'observation_view_evidence_false'
+    assert view_no_evidence['price_return_percent']=='1.00','observation_view_observation_fields'
+
+    # narrative_observations: due rows first, then newest-first prior rows reversed back,
+    # all bounded by a token budget; verify truncation and the left-out count.
+    due_rows=[dict(row,decision=dict(row['decision'],ticker='T%d'%i)) for i in range(3)]
+    prior_rows=[dict(row,decision=dict(row['decision'],ticker='P%d'%i)) for i in range(3)]
+    due_views,prior_views,left_out=narrative_observations(due_rows,prior_rows,budget=10**9,count=lambda s:1)
+    assert len(due_views)==3 and len(prior_views)==3 and left_out==0,'narrative_observations_full_budget'
+    due_views,prior_views,left_out=narrative_observations(due_rows,prior_rows,budget=2,count=lambda s:1)
+    assert len(due_views)==2 and len(prior_views)==0 and left_out==4,'narrative_observations_tight_budget'
+    assert due_views[0]['ticker']=='T0' and due_views[1]['ticker']=='T1','narrative_observations_due_order'
+
+    # reference_quote: already-judged quotes pass through unchanged; a quote with
+    # fetched_at gets judged as of its own fetch time; one without stays ineligible.
+    already={'valuation_eligible':True,'fetched_at':'2026-01-01T12:00:00+00:00'}
+    assert reference_quote(already) is already or reference_quote(already)==already,'reference_quote_already_judged'
+    no_fetch={'price':'10.00'}
+    assert reference_quote(no_fetch)=={'price':'10.00'},'reference_quote_no_fetched_at'
+    assert reference_quote(None)=={},'reference_quote_none'
+    bad={'fetched_at':'2026-01-01T12:00:00+00:00','price':'not-a-number'}
+    result=reference_quote(bad)
+    assert result.get('valuation_eligible') is False,'reference_quote_invalid_falls_back_ineligible'
+
+    # review_dates: 21 and 28 calendar days ahead, nudged off weekends/holidays;
+    # both results must be valid ISO dates after the base date.
+    base='2026-01-05'
+    dates=review_dates(base)
+    assert len(dates)==2 and all(d>base for d in dates),'review_dates_two_future_dates'
+    assert dates[0]<dates[1] or dates[0]<=dates[1],'review_dates_ordered'
+
+    # qualify_decisions: enforce decision count, known/duplicate ticker, evidence
+    # presence, and (for the am slot) that only HOLD decisions are accepted.
+    now=datetime.now(timezone.utc).isoformat()
+    evidence={'companies':[{'ticker':'ABC','recorded_at':now,
+        'documents':[{'id':'d1','url':'http://example.com/a','published':'2026-01-01',
+                      'text':'some filler text before the quoted material here '+('x'*40)}]}]}
+    account={'created_at':now,'quotes':{}}
+    try:
+        qualify_decisions({'decisions':[{} for _ in range(4)],'explanation':'x'*40},evidence,account,base,'pm')
+        raise AssertionError('qualify_decisions_should_reject_too_many')
+    except ValueError as exc:
+        assert str(exc)=='decision_count','qualify_decisions_decision_count'
+    try:
+        qualify_decisions({'decisions':[{'ticker':'ZZZ'}],'explanation':'x'*40},evidence,account,base,'pm')
+        raise AssertionError('qualify_decisions_should_reject_unknown_ticker')
+    except ValueError as exc:
+        assert str(exc)=='unreviewed_or_duplicate_company','qualify_decisions_unknown_ticker'
+    valid_quote='some filler text before the quoted material here'
+    valid_decision={'ticker':'ABC','action':'HOLD','reason':'r','valuation':'v',
+                    'counterargument':'c','exit_trigger':'e','evidence':[{'id':'d1','quote':valid_quote}]}
+    try:
+        qualify_decisions({'decisions':[dict(valid_decision,action='BUY')],'explanation':'x'*40},evidence,account,base,'am')
+        raise AssertionError('qualify_decisions_should_reject_am_buy')
+    except ValueError as exc:
+        assert str(exc)=='morning_plans_only','qualify_decisions_am_slot_only_hold'
+    request,note=qualify_decisions({'decisions':[valid_decision],'explanation':'x'*40},evidence,account,base,'am')
+    assert request['decisions'][0]['ticker']=='ABC','qualify_decisions_accepts_valid_hold'
+    assert request['decisions'][0]['review_reference']['company']=={},'qualify_decisions_missing_quote_review_reference'
+    assert note=='x'*40,'qualify_decisions_note_passthrough'
+    print('selftest OK')
+
+
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--job',choices=JOBS,required=True)
-    p.add_argument('--dispatch',action='store_true');p.add_argument('--live',action='store_true');a=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--job',choices=JOBS,required=False)
+    p.add_argument('--dispatch',action='store_true');p.add_argument('--live',action='store_true')
+    p.add_argument('--selftest',action='store_true');a=p.parse_args()
+    if a.selftest:
+        try:
+            selftest();return 0
+        except Exception as exc:
+            print('selftest ERROR: '+type(exc).__name__+' '+str(exc));return 1
+    if not a.job:
+        print('--job is required unless --selftest is given');return 1
     try:result=dispatch(a.job,a.live) if a.dispatch else run(a.job,a.live)
     except Exception as exc:
         result={'status':'failed','job':a.job,'error_type':research.error_code(exc)}
