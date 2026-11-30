@@ -85,6 +85,13 @@ WAITING_NOTE = "CIRRUS repair worker: outside its automatic repair scope, waitin
 # itself when the trace shows an answer.
 CLIENT_WAIT_H = 6
 CLIENT_DAYS = 3
+# S701: needs-buddy cases never left the list: on 11-30 15 were open, 7 of them with no
+# occurrence for 3-10 days (outage send failures, a fixed empty reply, a one-off scan
+# failure), which buried the live ones. A needs-buddy case quiet for QUIET_H closes
+# itself (accepted, QUIET_NOTE) and reopens as needs-buddy, without a new message (he was
+# told once), if it occurs again. Client-request cases close only on a verified answer.
+QUIET_H = 72
+QUIET_NOTE = "quiet: no occurrence for 3 days; reopens if it comes back"
 CLIENT_DONE = ("sent_verified", "noted", "waiting_on_client")   # = client_research_agent.DONE
 WEEKLY_DAY, WEEKLY_HOUR = 6, 18   # Sunday 18:00: Buddy's "recap at the end of the week"
 SOURCE_ALARM_H = 1       # a source failing this long counts against the pass
@@ -106,6 +113,7 @@ PRIVATE_RE = re.compile(
     r"account balance|ira|401k|buy|sell)\b")
 ROUTINE_JOBS = {"morning_brief", "cumulus_daily_brief", "shore_schedule"}
 ROUTINE_RE = re.compile(r"(?i)^(daily (check|review)|status pass|✅)")
+WATCHDOG_FIXED_RE = re.compile(r"\W*\*?CIRRUS watchdog\*? \(repaired\)")
 WARN_RE = re.compile(
     r"(?i)(fail|error|exception|traceback|❌|⚠|warn|overdue|stale|\bdown\b|"
     r"unreachable|timed? ?out|not completed|missing|cut off|empty repl|refus|"
@@ -459,6 +467,9 @@ def classify(row):
         return "decision", []                    # Buddy has it; Telewarden cannot decide it
     if not sky and (job in ROUTINE_JOBS or ROUTINE_RE.search(text.strip())):
         return "routine", []
+    if job == "cirrus_watchdog" and WATCHDOG_FIXED_RE.match(text):
+        return "info", []                        # S701: it repaired this itself; no case
+
     items = sky_items(text) if sky else warning_items(text)
     if is_private(row):
         if not items:
@@ -564,6 +575,11 @@ def touch_case(cases, cid, row, item, now, cache, notices):
         if not k:
             c["explanation"] = explain(c, cache)
         c["history"].append({"t": now, "status": c["status"], "note": "first seen"})
+    if (c["status"] == "accepted" and c.get("quiet_at") and row["t"] > c["quiet_at"]):
+        c["status"] = "needs-buddy"
+        c.pop("quiet_at")
+        c["history"].append({"t": now, "status": "needs-buddy",
+                             "note": "came back after going quiet; already reported, no new message"})
     c["count"] += 1
     c["last"] = max(c["last"], row["t"])
     d = _day(row["t"])
@@ -642,7 +658,18 @@ def client_waits(cases, traces, now, notices):
             "explanation": "From the box's client_request_trace: no verified reply and no worker owns it.",
             "fixed_at": None,
             "history": [{"t": now, "status": "needs-buddy", "note": f"unanswered past {CLIENT_WAIT_H} h"}]}
+        if t.get("alerted"):   # S701: one alert per request; the research agent already sent it
+            cases[cid]["history"][-1]["note"] += "; Buddy already had its alert, no second message"
+            continue
         notices.append(f"Needs you, could not be corrected: {text} [{cid}]")
+
+
+def retire_quiet(cases, now):
+    for c in cases.values():
+        if (c["status"] == "needs-buddy" and c["job"] != "client_request"
+                and now - c["last"] >= QUIET_H * 3600):
+            c.update(status="accepted", quiet_at=now)
+            c["history"].append({"t": now, "status": "accepted", "note": QUIET_NOTE})
 
 
 def verify(cases, now):
@@ -719,6 +746,7 @@ def run_pass(readers=None, now=None, send=None, record=None, clients=None):
         if production or clients is not None:
             client_waits(cases, (clients or read_client_traces)(), now, notices)
         verify(cases, now)
+        retire_quiet(cases, now)
         _append("events.jsonl", events)
         _save("cases.json", cases)
         state["last_pass"] = now
@@ -810,13 +838,13 @@ def _last_boundary(now):
 
 def weekly_text(since, now):
     cases = _load("cases.json", {})
-    fixed, accepted = [], []
+    fixed, accepted, quiet = [], [], []
     for c in cases.values():
         for h in c.get("history", []):
             if since <= h["t"] <= now and h["status"] == "fixed":
                 fixed.append((c, h))
             elif since <= h["t"] <= now and h["status"] == "accepted":
-                accepted.append((c, h))
+                (quiet if h.get("note") == QUIET_NOTE else accepted).append((c, h))
     changes = []
     try:
         for line in (base() / "changes.jsonl").read_text().splitlines():
@@ -843,10 +871,13 @@ def weekly_text(since, now):
     if accepted:
         out.append(f"\nClosed as by design ({len(accepted)}):")
         out += [f"- {_clip(c['title'], 80)}: {_clip(h.get('note', ''), 120)}" for c, h in accepted]
+    if quiet:
+        out.append(f"\nWent quiet, closed until it comes back ({len(quiet)}):")
+        out += [f"- {_clip(c['title'], 80)}" for c, h in quiet]
     if needs:
         out.append(f"\nStill needs you ({len(needs)}):")
         out += [f"- {_clip(c['title'], 80)}" for c in needs]
-    if not (fixed or changes or accepted):
+    if not (fixed or changes or accepted or quiet):
         out.append("\nQuiet week: nothing needed correcting.")
     out.append(f"\n{len(busy)} case(s) still being worked on.")
     return "\n".join(out)
@@ -1421,6 +1452,36 @@ def selftest():
                 check("S685: the reader script passes the full text, held flag and kind",
                       '"held": held' in _SKY_SCRIPT and 'r.get("summary")' in _SKY_SCRIPT
                       and '"kind"' in _SKY_SCRIPT and "telewarden-lease" in _SKY_LEASE)
+            wd = lambda t: classify({"job": "cirrus_watchdog", "text": t, "source": "cirrus"})[0]
+            check("S701: a watchdog repair is info (no case); a degraded report is a warning",
+                  wd("🔧 *CIRRUS watchdog* (repaired):\n• com.cirrus.bot: kickstart OK") == "info"
+                  and wd("⚠️ *CIRRUS watchdog* (degraded):\n• com.cirrus.x: monitor-only, not "
+                         "auto-repaired — check the job log") == "warning")
+            with tempfile.TemporaryDirectory() as qd:   # S701: quiet needs-buddy cases
+                os.environ["TELEWARDEN_DIR"] = qd
+                base_c = {"source": "cirrus", "private": False, "first": T, "last": T, "count": 1,
+                          "days": {}, "status": "needs-buddy", "history": [], "explanation": "",
+                          "fixed_at": None}
+                qc = {"tw-q": dict(base_c, id="tw-q", job="x", title="x failed", sample="x failed", history=[]),
+                      "tw-client-q": dict(base_c, id="tw-client-q", job="client_request",
+                                          title="Client email unanswered", sample="", history=[])}
+                retire_quiet(qc, T + QUIET_H * 3600 - 60)
+                early = qc["tw-q"]["status"]
+                retire_quiet(qc, T + QUIET_H * 3600 + 60)
+                check("S701: a needs-buddy case quiet for 3 days closes; a client case does not",
+                      early == "needs-buddy" and qc["tw-q"]["status"] == "accepted"
+                      and qc["tw-q"]["history"][-1]["note"] == QUIET_NOTE
+                      and qc["tw-client-q"]["status"] == "needs-buddy")
+                _save("cases.json", qc)
+                wt = weekly_text(T, T + QUIET_H * 3600 + 120)
+                check("S701: the weekly recap lists it as gone quiet, not as by design",
+                      "Went quiet, closed until it comes back (1)" in wt and "by design" not in wt)
+                qn = []
+                back = T + QUIET_H * 3600 + 3600
+                touch_case(qc, "tw-q", {"t": back, "source": "cirrus", "job": "x"}, "x failed",
+                           back + 5, {}, qn)
+                check("S701: it reopens as needs-buddy when it comes back, with no new message",
+                      qc["tw-q"]["status"] == "needs-buddy" and "quiet_at" not in qc["tw-q"] and qn == [])
             os.environ["TELEWARDEN_DIR"] = td
         finally:
             if old is None:

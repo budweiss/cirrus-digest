@@ -576,6 +576,20 @@ class Agent(unittest.TestCase):
         self.assertIn('"Research"', notes[0])
         self.assertIn('after 2 hours', notes[0])
 
+    def test_a_stuck_notice_is_the_one_alert_for_its_request(self):
+        # S701: Bill's 11-28 10:10 email got the stuck notice at 10:21 and the two-hour
+        # alert at 12:12. The stuck notice now counts as that request's alert.
+        self.held(age=600)
+        notes = []
+        row = A.candidates(self.root, CFG, A.Ledger(self.root))[0]
+        A.process(self.root, CFG, row, 'k', {}, run=fake_run([{'status': 'stuck', 'stuck_reason': 'no source'}], []),
+                  send=lambda *a: True, verify=lambda *a: None, notify=notes.append)
+        self.assertEqual(len(notes), 1)
+        with intake_lifecycle.connect(self.root) as db:
+            db.execute('UPDATE requests SET created=?', (time.time() - 3 * 3600,))
+        self.assertEqual(A.alerts(self.root, CFG, A.Ledger(self.root), notify=notes.append), 0)
+        self.assertEqual(len(notes), 1)
+
     def test_a_worker_owned_request_alerts_after_a_day_not_two_hours(self):
         _, row = self.held(age=3 * 3600)
         intake_lifecycle.update(self.root, row, 'working', 'lesson_build', 'lesson job builds, checks and sends each arc')
@@ -732,6 +746,19 @@ class Agent(unittest.TestCase):
              patch('builtins.print'):
             self.assertEqual(A.main(), 2)
         self.assertIn('T214', record.call_args[0][2])
+
+    def test_a_stuck_request_is_not_a_failed_run_but_an_unproven_send_is(self):
+        # S701: Skywarden read a stuck request as failed_runs:clientresearch (11-25).
+        (self.root / A.CONFIG).write_text(json.dumps(CFG))
+        (self.root / 'config/credentials.json').write_text('{"anthropic_api_key": "k"}')
+        for outcome, ok in (('stuck', True), ('delivery_unknown', False)):
+            with patch.object(A, 'ROOT', self.root), patch.object(A, 'proof_account_ready', return_value=True), \
+                 patch.object(A, 'candidates', return_value=[{'id': 'r1'}]), \
+                 patch.object(A, 'process', return_value=outcome), patch.object(A, 'alerts', return_value=0), \
+                 patch('sys.argv', ['client_research_agent.py', 'run']), patch('job_status.record') as record, \
+                 patch('builtins.print'):
+                self.assertEqual(A.main(), 0)
+            self.assertEqual(record.call_args[0][:2], ('clientresearch', ok), outcome)
 
     def test_proof_account_check_needs_the_password_and_the_sending_address(self):
         account = {'label': 'x', 'address': 'Box@Example.test', 'credential_key': 'box_password'}

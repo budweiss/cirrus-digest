@@ -47,6 +47,10 @@ class Trace(unittest.TestCase):
                      'asks for a new report or file'):
             self.assertIn(want, out)
         self.assertNotIn('PRIVATE', json.dumps(t) + out)
+        # S701: the trace tells Telewarden whether Buddy already had this request's alert
+        self.assertIs(t.get('alerted'), False)
+        ledger.alert_once(key)
+        self.assertIs(T.collect(self.root)[0].get('alerted'), True)
 
     def test_a_progress_check_question_is_not_reported_as_an_answer(self):
         turn, row = self.request(meta={'progress_check': True,

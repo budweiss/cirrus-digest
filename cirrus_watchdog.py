@@ -84,15 +84,24 @@ try:
 except ImportError:  # not deployed beside this copy: send exactly as before
     def _outbox(*_a):
         pass
+try:
+    from telegram_outbox import hold as _hold
+except ImportError:  # S685 gate not deployed beside this copy: send exactly as before
+    def _hold(*_a, **_k):
+        return False
 
 
-def telegram(text: str) -> bool:
+def telegram(text: str, fix: bool = False) -> bool:
     try:
         creds = json.loads(CREDS_PATH.read_text())
         token, chat = creds["telegram_bot_token"], creds["telegram_user_id"]
     except Exception as e:
         log(f"telegram unavailable (creds: {e})")
         return False
+    # S701, Buddy 11-11: no Telegram for a fix. A repair this watchdog made, and the
+    # all-clear after an episode, go to Telewarden instead (fails open to a send).
+    if fix and _hold(text, token, job="cirrus_watchdog"):
+        return True
     try:
         data = json.dumps({"chat_id": int(chat), "text": text,
                            "parse_mode": "Markdown"}).encode()
@@ -466,7 +475,7 @@ def alert_if_needed(status, notes):
     STATE_PATH.write_text(json.dumps(state, indent=2) + "\n")
     icon = "🔧" if status == "repaired" else "⚠️"
     telegram(f"{icon} *CIRRUS watchdog* ({status}):\n" +
-             "\n".join(f"• {n}" for n in notes[:8]))
+             "\n".join(f"• {n}" for n in notes[:8]), fix=status == "repaired")
 
 
 def clear_alert_episode(status):
@@ -478,7 +487,7 @@ def clear_alert_episode(status):
         return
     if state.pop("_last_alert_sig", None) is not None:
         STATE_PATH.write_text(json.dumps(state, indent=2) + "\n")
-        telegram("✅ *CIRRUS watchdog*: all services healthy again.")
+        telegram("✅ *CIRRUS watchdog*: all services healthy again.", fix=True)
 
 
 def main():
@@ -532,6 +541,26 @@ def _selftest():
         record_heartbeat("ok", [])
         hb = json.loads(HB_PATH.read_text())
         check("heartbeat history accumulates", len(hb["cirrus"]["history"]) == 2)
+
+        # S701: a repair and the all-clear are offered to Telewarden; a degraded alert is not
+        global _hold
+        real_hold, real_open = _hold, urllib.request.urlopen
+        offered, posted = [], []
+        _hold = lambda text, token, job=None: offered.append((job, text[:30])) or True
+        urllib.request.urlopen = lambda *a, **k: posted.append(1) or (_ for _ in ()).throw(OSError("no network in selftest"))
+        try:
+            fake = dict.fromkeys(("telegram_bot_token", "telegram_user_id"), "1")   # no real value
+            CREDS_PATH.write_text(json.dumps(fake))
+            STATE_PATH.write_text("{}")
+            alert_if_needed("repaired", ["com.cirrus.bot: kickstart OK"])
+            clear_alert_episode("ok")
+            n_fix = len(offered)
+            alert_if_needed("degraded", ["com.cirrus.x: monitor-only, not auto-repaired"])
+            check("S701: repair and all-clear held for Telewarden, degraded still sent",
+                  n_fix == 2 and all(j == "cirrus_watchdog" for j, _ in offered)
+                  and len(offered) == 2 and posted == [1])
+        finally:
+            _hold, urllib.request.urlopen = real_hold, real_open
 
         # ---- S83: log error-rate watch ----
         ld = tdp / "logs"; ld.mkdir()

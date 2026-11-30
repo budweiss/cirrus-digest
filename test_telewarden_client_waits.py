@@ -50,6 +50,18 @@ class ClientWaits(unittest.TestCase):
         self.assertEqual(cases[client[0]["id"]]["status"], "verified")
         self.assertEqual(len(self.sent), 1)
 
+    def test_a_request_the_research_agent_already_alerted_gets_a_silent_case(self):
+        # S701: one alert per request. The research agent's stuck notice or two-hour
+        # alert already reached Buddy; the 6-hour case is listed but sends nothing.
+        cases = self.run_pass([dict(trace(tw.CLIENT_WAIT_H + 1), alerted=True)])
+        client = [c for c in cases.values() if c["job"] == "client_request"]
+        self.assertEqual([c["status"] for c in client], ["needs-buddy"])
+        self.assertIn("no second message", client[0]["history"][-1]["note"])
+        self.assertEqual(self.sent, [])
+        cases = self.run_pass([dict(trace(tw.CLIENT_WAIT_H + 1, "sent_verified", "Cowork session"), alerted=True)],
+                              now=NOW + 600)
+        self.assertEqual(cases[client[0]["id"]]["status"], "verified")
+
     def test_young_answered_or_worker_owned_requests_make_no_case(self):
         cases = self.run_pass([trace(tw.CLIENT_WAIT_H - 1, rid="a" * 16),
                                trace(30, "sent_verified", "research agent", rid="b" * 16),

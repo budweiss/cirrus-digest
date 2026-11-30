@@ -778,6 +778,10 @@ def _stuck(root, ledger, row, client, greeting, subject, problems, result, cost,
     # The callback bridge forwards this exact action to the Cowork help queue.
     intake_lifecycle.update(root, row['payload'], 'blocked_no_worker', 'cowork', BRIDGE_ACTION,
                             {'research_agent': {'outcome': 'stuck', 'reason': reason}})
+    # S701: Bill's 11-28 10:10 email sent this notice at 10:21 and the two-hour alert at
+    # 12:12, and Telewarden's 6-hour case would have made three. This notice is the one
+    # alert for the request: alerts() skips it, and the trace tells Telewarden.
+    ledger.alert_once(row['id'])
     _notify(notify, "%s research agent could not answer %s's \"%s\": %s. "
                     # S696: "It is in the Cowork help queue" read as handled; that chat only
                     # records a blocker (metadata only), and Bill's 11-28 10:10 email sat 21 h.
@@ -952,7 +956,10 @@ def main():
     if outcomes or alerted:
         try:
             import job_status
-            job_status.record('clientresearch', not any(o in ('stuck', 'delivery_unknown') for o in outcomes),
+            # S701: a stuck request is not a failed run. The job worked and sent its one
+            # alert; Skywarden read 'stuck' as failed_runs:clientresearch, ran a paid review
+            # and Telegrammed "no systemd unit found" (11-25). Only an unproven send is.
+            job_status.record('clientresearch', 'delivery_unknown' not in outcomes,
                               'outcomes=' + ','.join(outcomes) + ' alerts=%d' % alerted)
         except Exception:
             pass

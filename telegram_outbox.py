@@ -113,7 +113,8 @@ HOLD_JOBS = {"jobs_check", "foundation_renewal", "foundation_renewal_cirrus",
              "foundation_renewal_auto", "renewal_recovery", "bill_watch", "model_health",
              "client_contact_daily", "environment_scan", "fleet_qualify",
              "opinionai_review", "intake", "macbook_selfheal",
-             "boot_recovery"}     # S694: one post-boot summary per box
+             "boot_recovery",     # S694: one post-boot summary per box
+             "cirrus_watchdog"}   # S701: only its repairs and all-clears are offered
 FYI_ONLY_JOBS = {"intake"}       # client pipeline: only its notices wait; its warnings go now
 # Words that ask for Buddy himself, or that Bill's reports may miss a week (S537).
 SEND_RE = re.compile(

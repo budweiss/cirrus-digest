@@ -100,6 +100,10 @@ def trace(root, row, memory_db, ledger_db, where=None):
         r = ledger_db.execute('SELECT outcome, cost, detail FROM attempts WHERE id=?', (row['id'],)).fetchone()
         if r:
             attempt = {'outcome': r['outcome'], 'cost': r['cost'], 'detail': json.loads(r['detail'] or '{}')}
+        try:   # S701: Buddy already had this request's one alert (stuck notice or 2-hour alert)
+            out['alerted'] = bool(ledger_db.execute('SELECT 1 FROM alerts WHERE id=?', (row['id'],)).fetchone())
+        except sqlite3.Error:
+            pass
     if attempt:
         d = attempt['detail']
         if d.get('hold_label'):
