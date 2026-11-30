@@ -164,7 +164,7 @@ def _build_mcp_tools(dry_run=False, no_send=False):
     async def _investigate(args):
         return response(research.investigate(args["path_id"]))
 
-    @tool("read_research_lead", "Read historical podcast/labs notes, or fetch fixed official sources: niams research overview, unither company announcements. lead_id: podcast, labs, niams, naaf, geo68801 or unither. Company statements are leads, not efficacy evidence.", {"lead_id": str})
+    @tool("read_research_lead", "Read historical podcast/labs notes, or fetch fixed official sources: niams research overview, unither company announcements. lead_id: podcast (EP290 thymus), podcast-ep317 (Sinclair longevity, 2026-11-30), labs, niams, naaf, geo68801 or unither. Company statements are leads, not efficacy evidence.", {"lead_id": str})
     async def _lead(args):
         return response(research.read_lead(args["lead_id"]))
 

@@ -103,6 +103,11 @@ class ResearchTests(unittest.TestCase):
             with self.assertRaises(ValueError):r.source(value)
             with self.assertRaises(ValueError):r.retrieve_source(value)
         with self.assertRaises(ValueError):r.read_lead('../../credentials')
+    def test_listed_lead_files_exist_and_ep317_reads(self):
+        cfg=json.loads((r.ROOT/'alopecia/research-agenda.json').read_text())
+        for lead in cfg['lead_sources']:
+            if 'path' in lead:self.assertTrue((r.ROOT/lead['path']).exists(),lead['path'])
+        self.assertIn('EP317',r.read_lead('podcast-ep317')['text'])
     def test_network_cap_persists(self):
         with patch.object(r.time,'sleep'):
             for _ in range(r.MAX_REQUESTS):r.reserve_request()

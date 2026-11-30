@@ -233,7 +233,7 @@ def record_step(data):
 def read_lead(lead_id):
     if lead_id in SITE_LEADS:
         return fetch_site(lead_id)
-    names={'podcast':'EP290-CLAIM-LEDGER.md','labs':'LABS-REGISTER.md'}
+    names={'podcast':'EP290-CLAIM-LEDGER.md','podcast-ep317':'EP317-CLAIM-LEDGER.md','labs':'LABS-REGISTER.md'}
     if lead_id not in names:raise ValueError('unknown_lead')
     return {'status':'Historical research lead; reverify claims and dates before using as evidence',
             'text':(ROOT/'alopecia/research-inputs'/names[lead_id]).read_text()[:35000]}

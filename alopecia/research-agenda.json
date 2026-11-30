@@ -74,7 +74,10 @@
         "pm-manley-thymus",
         "pm-zandstra-thymic",
         "pm-sykes-thymus",
-        "pm-lionakis-apeced"
+        "pm-lionakis-apeced",
+        "pm-glp1-aa",
+        "pm-reprogramming-hair",
+        "pm-reprogramming-tolerance"
       ]
     },
     {
@@ -115,13 +118,23 @@
     "pm-season-climate-aa": "\"alopecia areata\"[tiab] AND (season*[tiab] OR climate[tiab] OR sunlight[tiab] OR \"sun exposure\"[tiab] OR \"UV index\"[tiab] OR summer[tiab] OR winter[tiab])",
     "pm-vitamin-d-aa": "\"alopecia areata\"[tiab] AND (\"vitamin D\"[tiab] OR calcipotriol[tiab] OR calcipotriene[tiab] OR calcitriol[tiab] OR \"vitamin D receptor\"[tiab])",
     "pm-uv-treg-autoimmune-skin": "(ultraviolet[tiab] OR UVB[tiab] OR narrowband[tiab]) AND (\"regulatory T\"[tiab] OR Treg[tiab] OR Tregs[tiab]) AND (\"hair follicle\"[tiab] OR alopecia[tiab] OR vitiligo[tiab] OR autoimmun*[tiab])",
-    "pm-light-hair-cycle": "(\"hair follicle\"[tiab] OR \"hair follicles\"[tiab] OR \"hair growth\"[tiab]) AND (opsin*[tiab] OR photoperiod*[tiab] OR \"visible light\"[tiab] OR \"blue light\"[tiab] OR seasonal[tiab])"
+    "pm-light-hair-cycle": "(\"hair follicle\"[tiab] OR \"hair follicles\"[tiab] OR \"hair growth\"[tiab]) AND (opsin*[tiab] OR photoperiod*[tiab] OR \"visible light\"[tiab] OR \"blue light\"[tiab] OR seasonal[tiab])",
+    "pm-glp1-aa": "\"alopecia areata\"[tiab] AND (\"glucagon-like peptide-1\"[tiab] OR \"GLP-1\"[tiab] OR semaglutide[tiab] OR tirzepatide[tiab] OR liraglutide[tiab])",
+    "pm-reprogramming-hair": "(\"partial reprogramming\"[tiab] OR \"epigenetic reprogramming\"[tiab] OR Yamanaka[tiab] OR OSKM[tiab]) AND (\"hair follicle\"[tiab] OR \"hair follicles\"[tiab] OR \"hair growth\"[tiab] OR alopecia[tiab])",
+    "pm-reprogramming-tolerance": "(\"partial reprogramming\"[tiab] OR \"epigenetic rejuvenation\"[tiab] OR \"rejuvenation\"[tiab]) AND (thymus[tiab] OR thymic[tiab]) AND (tolerance[tiab] OR autoimmun*[tiab])"
   },
   "lead_sources": [
     {
       "name": "Moonshots EP290",
       "status": "lead only; prior claim review September22",
       "url": "https://www.youtube.com/watch?v=2uiIEdmL040"
+    },
+    {
+      "name": "Moonshots EP317 (David Sinclair, longevity)",
+      "status": "lead only; claim review 2026-11-30; no direct AA lead",
+      "url": "https://www.youtube.com/watch?v=svdww-tW3Ys",
+      "path": "alopecia/research-inputs/EP317-CLAIM-LEDGER.md",
+      "lead_id": "podcast-ep317"
     },
     {
       "name": "Podcast-derived public research watchlist",
