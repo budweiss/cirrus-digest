@@ -145,10 +145,18 @@ class ShoreChecks(unittest.TestCase):
         self.assertEqual(taxes['withheld'],2);self.assertEqual(len(sent),2)
         # Only the kept notices go to the independent review.
         self.assertNotIn('"notice of tax sale"',sent[1]);self.assertIn(lines[5],sent[1].split('"candidate"')[1])
-        # A malformed packet and a failed review still withhold the whole step.
+        # A malformed packet, or a review that rejects every notice, still withholds the whole step.
+        reject='{"approved":false,"problems":["past sale called upcoming"]}'
         with self.assertRaisesRegex(ValueError,'tax_notice_schema'):run([json.dumps({'notices':notices+[notices[0]]})])
-        with self.assertRaisesRegex(ValueError,'tax_notice_review_failed'):
-            run([json.dumps({'notices':notices}),'{"approved":false,"problems":["past sale called upcoming"]}'])
+        with self.assertRaisesRegex(ValueError,'tax_notice_review_failed'):run([json.dumps({'notices':notices}),reject]+[reject]*4)
+        # S703: 11-30 the joint review rejected 4 kept notices; alone, 2 passed and 2
+        # failed on town. A joint rejection reviews each notice alone and keeps the approved.
+        taxes,sent=run([json.dumps({'notices':notices}),reject,approve,reject,'not json',approve])
+        self.assertEqual([n['quote'] for n in taxes['notices']],[lines[0],lines[5]])
+        self.assertEqual((taxes['withheld'],taxes['rejected'],len(sent)),(2,2,6))
+        for prompt,line in zip(sent[2:],[lines[i] for i in (0,2,3,5)]):
+            candidate=prompt.split('"candidate"')[1]
+            self.assertIn(line,candidate);self.assertEqual(sum(l in candidate for l in lines),1)
 
     def test_uncertain_delivery_never_sends_again(self):
         import io,shore_digest_send as sender

@@ -237,12 +237,21 @@ def tax_notices(sources):
         if not isinstance(row,dict) or not isinstance(row.get('url'),str):return False
         q=row.get('quote');s=offered.get(row['url'])
         return bool(s) and isinstance(q,str) and 30<=len(q)<=900 and q in s['text'] and isinstance(row.get('summary'),str)
-    data=dict(data,notices=[row for row in notices if verified(row)])
-    check=parse(media.call('prompt',prompt=RULES+'\nReview these tax-sale observations. Reject wrong towns, past notices called upcoming, '
-        'unsupported liens, tax certificates called home ownership, or general legal conclusions. '
-        'Return JSON {"approved":true,"problems":[]} or false.\n'+json.dumps({'sources':evidence,'candidate':data})))
-    if check.get('approved') is not True or check.get('problems')!=[]:raise ValueError('tax_notice_review_failed')
-    return dict(data,withheld=len(notices)-len(data['notices']))
+    kept=[row for row in notices if verified(row)]
+    def approved(rows):
+        try:check=parse(media.call('prompt',prompt=RULES+'\nReview these tax-sale observations. Reject wrong towns, past notices called upcoming, '
+            'unsupported liens, tax certificates called home ownership, or general legal conclusions. '
+            'Return JSON {"approved":true,"problems":[]} or false.\n'+json.dumps({'sources':evidence,'candidate':dict(data,notices=rows)})))
+        except ValueError:return False
+        return isinstance(check,dict) and check.get('approved') is True and check.get('problems')==[]
+    # S703: the same all-or-nothing at the review. 11-30: of 4 kept notices, 2 pass
+    # the review alone and 2 fail on town, so the joint review voided all 4. On a
+    # joint rejection each notice is reviewed alone; only approved ones are kept.
+    if approved(kept):passed=kept
+    else:
+        passed=[row for row in kept if approved([row])]
+        if not passed:raise ValueError('tax_notice_review_failed')
+    return dict(data,notices=passed,withheld=len(notices)-len(kept),rejected=len(kept)-len(passed))
 
 
 def validate_candidates(data,source):
@@ -455,8 +464,9 @@ def run(live=False):
             # S702: name the gate (a label from this file), never free text.
             code=re.match(r'([A-Za-z][A-Za-z0-9_]{2,59})(?:$| \()',str(exc))
             gaps.append('Tax-lien review: '+type(exc).__name__+(': '+code[1] if code else ''))
-        if taxes.get('withheld'):
-            gaps.append('Tax-lien review: %d of %d notices withheld (tax_notice_evidence)'%(taxes['withheld'],taxes['withheld']+len(taxes['notices'])))
+        returned=len(taxes['notices'])+taxes.get('withheld',0)+taxes.get('rejected',0)
+        for key,gate in (('withheld','tax_notice_evidence'),('rejected','tax_notice_review_failed')):
+            if taxes.get(key):gaps.append('Tax-lien review: %d of %d notices withheld (%s)'%(taxes[key],returned,gate))
         concise+=[{'url':x['url'],'title':'Verified tax-sale notice','text':x['quote']} for x in taxes['notices'] if x['url'] not in {s['url'] for s in concise}]
         md=render(concise,candidates,gaps,coverage,prior,replies,date,taxes)
         path=STATE/(date+('' if live else '-preview')+'.md');path.write_text(md);path.chmod(0o600)
