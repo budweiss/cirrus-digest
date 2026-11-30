@@ -32,6 +32,14 @@ class Handoffs(unittest.TestCase):
             hb=heartbeat.run_heartbeat()
         self.assertFalse(hb['ok'])
         self.assertIn('unreadable:cirrus:request:fixture:blocked_no_worker',issues(hb))
+
+    def test_open_ticket_is_not_reported_as_unreadable_incident(self):
+        payload=self.health(open_request_tickets=[{'id':'ticket-fixture'}])
+        result=ch.check(probes={'cumulus1':lambda:payload})
+        with patch.object(heartbeat,'_list_failed_units',return_value=[]),patch.object(heartbeat,'_credentials_ok',return_value=(True,'ok')),patch.object(heartbeat.completeness,'check',return_value={'ok':True,'unreadable':[]}),patch.object(ch,'check',return_value=result):
+            hb=heartbeat.run_heartbeat()
+        self.assertTrue(hb['ok'])
+        self.assertEqual(issues(hb),set())
     def test_stale_poll_seen_even_with_empty_queue(self):
         self.assertFalse(ch.check(probes={'cirrus':lambda:self.health(stale=True)})['ok'])
 

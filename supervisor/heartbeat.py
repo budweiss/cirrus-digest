@@ -140,10 +140,15 @@ def run_heartbeat() -> dict:
                 "stalled": [], "unreadable": [], "unmonitored": []}
 
     handoffs = client_handoffs.check()
-    if not handoffs['ok']:
+    # Old open request tickets are already surfaced with their own full-mail
+    # evidence-review warning in the daily brief. They are readable ticket
+    # metadata, not an unreadable client handoff or a second heartbeat incident.
+    # Keep genuine blocked/unavailable request findings on the incident path.
+    handoff_issues = [i for i in handoffs['issues'] if ':ticket:' not in i]
+    if handoff_issues:
         comp = dict(comp, ok=False,
-                    unreadable=list(comp.get('unreadable', [])) + handoffs['issues'],
-                    detail=comp.get('detail', '') + '; client handoffs: ' + ', '.join(handoffs['issues']))
+                    unreadable=list(comp.get('unreadable', [])) + handoff_issues,
+                    detail=comp.get('detail', '') + '; client handoffs: ' + ', '.join(handoff_issues))
 
     detail_parts = []
     if failed:
