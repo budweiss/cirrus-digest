@@ -30,6 +30,20 @@ MAX_REVIEW_MESSAGE_BYTES = 50_000_000
 MAX_REVIEW_TOTAL_BYTES = 200_000_000
 
 
+class CollectionError(Exception):
+    """A fixed, safe collector failure code; never carries server error text."""
+    CODES = {
+        'folder_unavailable', 'search_failed', 'message_count_limit',
+        'total_size_limit', 'size_fetch_failed', 'incomplete_message_fetch',
+    }
+
+    def __init__(self, code):
+        if code not in self.CODES:
+            raise ValueError('unknown collection error code')
+        self.code = code
+        super().__init__(code)
+
+
 def digest(raw):
     return hashlib.sha256(raw).hexdigest()
 
@@ -104,33 +118,33 @@ def collect(mail, addresses, mailbox, since, directory, client):
             ('"[Gmail]/Sent Mail"', 'outgoing', ('TO', 'CC')),
         ):
             if mail.select(folder, readonly=True)[0] != 'OK':
-                raise ValueError('folder_unavailable')
+                raise CollectionError('folder_unavailable')
             ids = set()
             for address in sorted(addresses):
                 for field in fields:
                     status, data = mail.uid('search', None, 'SINCE', since, field, quoted(address))
                     if status != 'OK' or not data or not isinstance(data[0], bytes):
-                        raise ValueError('search_failed')
+                        raise CollectionError('search_failed')
                     ids.update(data[0].split())
             if len(ids) > MAX_MESSAGES:
-                raise ValueError('message_count_limit')
+                raise CollectionError('message_count_limit')
             for uid in sorted(ids, key=int):
                 status, data = mail.uid('fetch', uid, '(RFC822.SIZE)')
                 meta = b' '.join(p for p in data or [] if isinstance(p, bytes))
                 size = re.search(rb'RFC822.SIZE (\d+)', meta)
                 if status != 'OK' or not size:
-                    raise ValueError('size_fetch_failed')
+                    raise CollectionError('size_fetch_failed')
                 size = int(size.group(1))
                 if size > MAX_REVIEW_MESSAGE_BYTES:
                     packet['errors'].append('message_size_limit')
                     continue
                 total_bytes += size
                 if total_bytes > MAX_REVIEW_TOTAL_BYTES:
-                    raise ValueError('total_size_limit')
+                    raise CollectionError('total_size_limit')
                 status, data = mail.uid('fetch', uid, '(BODY.PEEK[])')
                 raw = b''.join(p[1] for p in data or [] if isinstance(p, tuple))
                 if status != 'OK' or not raw or len(raw) != size:
-                    raise ValueError('incomplete_message_fetch')
+                    raise CollectionError('incomplete_message_fetch')
                 msg = email.message_from_bytes(raw, policy=policy.default)
                 sender = parseaddr(str(msg.get('From', '')))[1].lower()
                 dests = {a.lower() for _, a in getaddresses(
@@ -152,7 +166,8 @@ def collect(mail, addresses, mailbox, since, directory, client):
         packet['search_complete'] = not packet['errors']
     except Exception as exc:
         # Exception messages from IMAP/config are deliberately not echoed.
-        packet['errors'].append(type(exc).__name__)
+        packet['errors'].append(exc.code if isinstance(exc, CollectionError)
+                                else type(exc).__name__)
     write_private(directory / 'packet.json', json.dumps(packet, indent=2).encode())
     return packet
 

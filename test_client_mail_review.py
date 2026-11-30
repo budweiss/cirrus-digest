@@ -125,7 +125,14 @@ class ReviewTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             packet=review.collect(mail,['client@example.test'],'owner@example.test','01-Jan-2026',Path(tmp),'fixture')
             self.assertFalse(packet['search_complete'])
-            self.assertTrue(packet['errors'])
+            self.assertEqual(packet['errors'], ['incomplete_message_fetch'])
+
+    def test_collector_reports_only_allowlisted_failure_codes(self):
+        mail=MagicMock();mail.select.side_effect=ValueError('PRIVATE IMAP diagnostic')
+        with tempfile.TemporaryDirectory() as tmp:
+            packet=review.collect(mail,['client@example.test'],'owner@example.test','01-Jan-2026',Path(tmp),'fixture')
+        self.assertEqual(packet['errors'], ['ValueError'])
+        self.assertNotIn('PRIVATE', json.dumps(review.summary(packet)))
 
 
 if __name__ == '__main__':unittest.main()
