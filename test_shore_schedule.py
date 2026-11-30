@@ -100,6 +100,34 @@ class ShoreChecks(unittest.TestCase):
                 if calls==4:self.assertIn('price type wrong',sent[2])
                 self.assertIn('at most 5 problems',sent[1])
 
+    def test_amount_from_coverage_or_prior_report_is_revised_not_sent(self):
+        # S702: 11-30 preview had 0 candidates; every amount in the draft came from
+        # coverage notes or prior reports, and the review rejected it twice.
+        head='# Jersey Shore Deal Digest — 2026-11-30\n'
+        coverage=[{'url':SOURCE['url'],'coverage':'Detail page: 9 Synthetic Ave, Ventnor, upset $412,000.00.'}]
+        prior='# Jersey Shore Deal Digest — 2026-11-20\n9 Synthetic Ave, Ventnor: upset $412,000.'
+        approve='{"approved":true,"problems":[]}'
+        for replies,expect in [([head+'Ventnor upset $412,000 (sheriff).',approve,head+'No property qualified; Ventnor was previously reported, not re-verified.',approve],'revised'),
+                               ([head+'Ventnor upset $412,000.',approve,head+'Still $412,000.',approve],None)]:
+            sent=[];it=iter(replies)
+            def call(action,prompt):sent.append(prompt);return next(it)
+            with self.subTest(expect=expect),tempfile.TemporaryDirectory() as td,patch.object(S,'STATE',Path(td)),patch.object(S.media,'call',side_effect=call):
+                if expect:
+                    self.assertIn('previously reported',S.render([SOURCE],[],[],coverage,prior,[],'2026-11-30'))
+                    self.assertIn('$412,000',sent[2]);self.assertIn('no dollar amounts',sent[0])
+                    # Context amounts never reach either model; omission is not concealment.
+                    self.assertNotIn('$412,000',sent[0]);self.assertNotIn('$412,000',sent[1].split('"draft"')[0])
+                    self.assertIn('not concealment',sent[1])
+                else:
+                    with self.assertRaisesRegex(ValueError,'shore_digest_review_failed'):S.render([SOURCE],[],[],coverage,prior,[],'2026-11-30')
+                    saved=Path(td)/'2026-11-30.review-rejected.json'
+                    self.assertEqual(saved.stat().st_mode&0o777,0o600)
+                    self.assertEqual(len(json.loads(saved.read_text())['rounds']),2)
+                self.assertEqual(len(sent),4)
+        # A verified candidate's own price, supplied source text and the budget lines stay allowed.
+        rent={'url':'https://example.com/rent','text':'Synthetic weekly rent $2,500 in season.'}
+        self.assertEqual(S.unverified_amounts('Wildwood $300,000 asking; rent $2,500; budget under $500,000; $412,000 elsewhere.',[SOURCE,rent],[ROW],None),['$412,000'])
+
     def test_uncertain_delivery_never_sends_again(self):
         import io,shore_digest_send as sender
         date=S.datetime.now(S.NY).date().isoformat()

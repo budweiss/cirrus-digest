@@ -298,13 +298,38 @@ def detail_sources(candidates):
     return output
 
 
+def dollar_key(text):return re.sub(r'\D','',text.split('.')[0])
+# S702: only reviewed candidates and verified tax notices establish a current
+# property fact. Drafts used to restate amounts from the extractor's free-text
+# coverage notes and the prior reports, which the review packet cannot verify
+# (it carries only accepted quotes), so the same kind of draft passed some weeks
+# and failed others (11-06, 11-24, 11-30 preview: shore_digest_review_failed).
+TIERS=('Evidence tiers: only candidates (exact quotes that passed an independent check), the text of the supplied sources '
+       'and verified tax-sale notices establish a current property, price or status. page_coverage notes, prior_reports '
+       'and the historical watchlist are unverified context (their amounts are withheld): use them only to say what was '
+       'checked, or that something was previously reported and not re-verified, with no dollar amounts and no current status. ')
+# The 11-30 replay: once the amounts were gone, the review rejected the draft
+# for leaving those same coverage notes out. Both readings cannot be the bar.
+OMISSION=('Leaving out a property, amount or status found only in page_coverage, prior_reports or the watchlist is correct, '
+          'not concealment; a source failure is concealed only when a coverage_gaps entry is hidden or contradicted. ')
+AMOUNT=r'\$[\d,]+(?:\.\d+)?'
+
+
+def unverified_amounts(draft,sources,candidates,taxes):
+    allowed={dollar_key(a) for a in re.findall(AMOUNT,RULES+json.dumps(candidates)+json.dumps(taxes or {})+json.dumps([s.get('text','') for s in sources]))}
+    allowed|={str(int(c['price'])) for c in candidates if isinstance(c.get('price'),(int,float))}
+    return [a for a in dict.fromkeys(re.findall(AMOUNT,draft)) if dollar_key(a) not in allowed]
+
+
 def render(sources,candidates,gaps,coverage,prior,replies,date,taxes=None):
     offered=[s['url'] for s in sources]
-    packet={'sources':sources,'candidates':candidates,'coverage_gaps':gaps,'page_coverage':coverage,
-            'prior_reports':prior[-10000:],'feedback':replies,'date':date,'tax_lien_checks':taxes or {}}
+    withhold=lambda text:re.sub(AMOUNT,'[amount not verified]',text)
+    packet={'sources':sources,'candidates':candidates,'coverage_gaps':gaps,
+            'page_coverage':[dict(c,coverage=withhold(c['coverage'])) for c in coverage],
+            'prior_reports':withhold(prior[-10000:]),'feedback':replies,'date':date,'tax_lien_checks':taxes or {}}
     legacy=STATE/'legacy-tax-lien-notes.md'
-    if legacy.exists():packet['historical_tax_watchlist_needs_current_verification']=legacy.read_text()[-6000:]
-    prompt=RULES+'\nCompose the Jersey Shore digest using ONLY this evidence. '+(
+    if legacy.exists():packet['historical_tax_watchlist_needs_current_verification']=withhold(legacy.read_text()[-6000:])
+    prompt=RULES+'\nCompose the Jersey Shore digest using ONLY this evidence. '+TIERS+(
         'No invented rental yields, comparable discounts, photo URLs, dates or weekday names. '
         'At most 2–3 eye-catchers, and only when supported; otherwise say none qualified. '
         'For each, explain whether worth a two-hour drive (yes/watch/no), evidence and missing diligence. '
@@ -323,24 +348,33 @@ def render(sources,candidates,gaps,coverage,prior,replies,date,taxes=None):
         if not draft.startswith('# Jersey Shore Deal Digest'):raise ValueError('shore_header')
         # S624: a bounded verdict. On 11-13 the reviewer wrote 3,000-4,000+ tokens:
         # the live run timed out on CUMULUS and a preview reply was not JSON.
-        return parse(media.call('prompt',prompt=RULES+'\nIndependently review this property digest against its evidence. '
+        return parse(media.call('prompt',prompt=RULES+'\nIndependently review this property digest against its evidence. '+TIERS+OMISSION+
             'Reject invented/unsupported facts, source coverage overstated, source failures concealed, changes made up, '
             'unjustified drive recommendation, unsupported rental/valuation calculations, and wrong price types. '
             'No qualified property is an acceptable result, not a reason to invent one. '
             'Return ONLY compact JSON {"approved":true,"problems":[]} or false with at most 5 problems, '
             'each one sentence under 40 words.\n'+json.dumps({'evidence':packet,'draft':draft})))
-    ok=lambda c:c.get('approved') is True and c.get('problems')==[]
+    def verdict(draft):
+        # S702: a dollar amount no candidate or tax notice supports is a problem
+        # in its own right, named exactly, whatever the model review says.
+        check=review(draft);amounts=unverified_amounts(draft,sources,candidates,taxes)
+        problems=check.get('problems') if isinstance(check.get('problems'),list) else []
+        if amounts:problems=['Remove these dollar amounts; no candidate or verified tax notice supports them: '+', '.join(amounts[:12])]+problems[:5]
+        return dict(check,problems=problems),check.get('approved') is True and problems==[]
+    trail=[]
     draft=media.call('prompt',prompt=prompt)
-    check=review(draft)
-    if not ok(check):
+    check,ok=verdict(draft);trail.append({'draft':draft,'verdict':check})
+    if not ok:
         # S624: one revision against the reviewer's own problems, then a fresh
         # review with the same bar (11-14 preview: rejected on two problems).
-        problems=check.get('problems') if isinstance(check.get('problems'),list) else []
         draft=media.call('prompt',prompt=prompt+'\nAn independent review rejected the draft below. Fix exactly '
             'these problems, keep everything else the evidence supports, and return the whole corrected digest.\n'
-            'PROBLEMS\n'+json.dumps(problems[:5])+'\nDRAFT\n'+draft)
-        check=review(draft)
-    if not ok(check):raise ValueError('shore_digest_review_failed')
+            'PROBLEMS\n'+json.dumps(check['problems'][:6])+'\nDRAFT\n'+draft)
+        check,ok=verdict(draft);trail.append({'draft':draft,'verdict':check})
+    if not ok:
+        # S702: keep why, privately on this box (the 11-24 verdict was lost).
+        atomic(STATE/(date+'.review-rejected.json'),{'date':date,'rounds':trail})
+        raise ValueError('shore_digest_review_failed')
     return draft
 
 
