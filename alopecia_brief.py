@@ -308,31 +308,49 @@ def strip_model_title(body):
 
 
 CAUSE_RESEARCH_DRAFT_PATH = PROJECT_DIR / "alopecia" / "cause_research_draft.md"
+CAUSE_HEADING = "## Cause research (etiology-synthesis agent)"
+# S703: a lead a Cowork session reviewed (e.g. a podcast claim review). It rides
+# in the email under its own heading and is never sent to the council: model-
+# written notes are not source evidence.
+REVIEWED_NOTES_PATH = PROJECT_DIR / "alopecia" / "reviewed_notes_draft.md"
+NOTES_HEADING = "## Reviewed this week (added by a Cowork session; not council evidence)"
 
 
-def consume_cause_research_section(path=None):
-    """S177: read the etiology-synthesis agent's staging draft
-    (alopecia_agent's append_to_brief_draft output) and consume it -- the
-    content becomes part of THIS brief, and the file is cleared so next
-    week doesn't repeat it. Returns "" (section omitted entirely, not
-    printed empty) if nothing is staged.
+def staged_section(path, heading):
+    """(section, staged text) from a staging file, or ("", "") if empty.
 
-    A side-effecting helper, deliberately kept OUT of assemble()/
-    empty_brief() themselves -- both stay pure functions of their already-
-    computed inputs (body/items/meta, same as today), so calling them in a
-    test never touches a real file. build() calls this once and passes the
-    result in.
+    S703: READ ONLY. The file is cleared by clear_staged() after the brief is
+    sent. S177 cleared it here, at build time, so the failed 11-20 and 11-27
+    builds and every --dry-run threw away the etiology agent's staged entries
+    (twelve daily entries, 11-14 to 11-25) without any brief going out.
+
+    Kept OUT of assemble()/empty_brief(), which stay pure functions of their
+    inputs. build() calls this and passes the result in.
     """
-    path = Path(path) if path else CAUSE_RESEARCH_DRAFT_PATH
     try:
-        content = path.read_text().strip()
+        content = Path(path).read_text().strip()
     except Exception:
-        return ""
+        return "", ""
     if not content:
-        return ""
-    path.write_text("")
-    return "\n".join(["## Cause research (etiology-synthesis agent)", "",
-                      content, ""])
+        return "", ""
+    return "\n".join([heading, "", content, ""]), content
+
+
+def clear_staged(path, sent):
+    """After a send: remove exactly the text that went out. Anything appended
+    since the build stays for next week; a file changed in any other way is
+    left alone (a repeat beats a loss)."""
+    if not sent:
+        return
+    p = Path(path)
+    try:
+        now = p.read_text().strip()
+    except Exception:
+        return
+    if not now.startswith(sent):
+        return
+    rest = now[len(sent):].strip()
+    p.write_text(rest + "\n" if rest else "")
 
 
 def trials_section():
@@ -454,19 +472,22 @@ def build(full=None, now=None, daily_dir=None, state_path=None, creds=None):
 
     log("corpus %d item(s); this brief covers %d" % (len(corpus), len(items)))
 
-    # S177: consumed ONCE per brief build, regardless of which path below
-    # renders it -- a quiet collector week can still have a real
-    # etiology-agent update (it runs on its own daily cadence and may
-    # refine a hypothesis with no NEW collector items at all).
-    cause_section = consume_cause_research_section()
+    # S177: rendered on every path below -- a quiet collector week can still
+    # have a real etiology-agent update (it runs on its own daily cadence and
+    # may refine a hypothesis with no NEW collector items at all).
+    # S703: read here, cleared by main() only after the send (staged_section).
+    cause_section, cause_raw = staged_section(CAUSE_RESEARCH_DRAFT_PATH, CAUSE_HEADING)
+    notes_section, notes_raw = staged_section(REVIEWED_NOTES_PATH, NOTES_HEADING)
+    staged = {"cause": cause_raw, "notes": notes_raw}
     # S258: the P3 trials watch rides in the same appended slot, after the
     # cause research, on quiet weeks too -- recruiting status moves on its own.
-    cause_section = "\n".join(x for x in (cause_section, trials_section()) if x)
+    cause_section = "\n".join(x for x in (cause_section, notes_section,
+                                          trials_section()) if x)
 
     if not items:
         md = empty_brief(today, since_day, number, cause_section=cause_section)
         meta = {"members": [], "judge": None, "degraded": False,
-                "reason": "no items — no council call"}
+                "reason": "no items — no council call", "staged": staged}
         return ("Alopecia areata — weekly brief #%d (quiet week)" % number,
                 md, meta, items, {"count": number, "last_brief_day": today})
 
@@ -492,6 +513,7 @@ def build(full=None, now=None, daily_dir=None, state_path=None, creds=None):
     # the next brief covers these items again rather than skipping them.
     meta["synthesis_empty"] = not strip_model_title(body or "").strip()
     meta["brief_day"] = today
+    meta["staged"] = staged
     last_day = state.get("last_brief_day", "") if meta["synthesis_empty"] else today
     return subject, md, meta, items, {"count": number, "last_brief_day": last_day}
 
@@ -585,6 +607,9 @@ def main(argv):
                 watch_promises=False)          # internal mail: nobody is owed
     send_guard.mark_sent(SEND_JOB, subject)
     save_state(state_update)
+    staged = meta.get("staged") or {}
+    clear_staged(CAUSE_RESEARCH_DRAFT_PATH, staged.get("cause"))
+    clear_staged(REVIEWED_NOTES_PATH, staged.get("notes"))
     log("sent to %s and advanced state to %s" % (TO_EMAIL, state_update["last_brief_day"]))
     # Only AFTER a send that did not raise. mailer.send defaults to
     # on_error="raise", so a failed send never reaches this line and the job
@@ -796,23 +821,34 @@ def selftest():
     with tempfile.TemporaryDirectory() as td:
         draft = Path(td) / "cause_research_draft.md"
 
-        ck("consume_cause_research_section: a missing draft file -> "
-           "empty section, not an error",
-           consume_cause_research_section(draft) == "")
+        ck("staged_section: a missing draft file -> empty section, not an error",
+           staged_section(draft, CAUSE_HEADING) == ("", ""))
 
         draft.write_text("   \n\n  ")
-        ck("consume_cause_research_section: a whitespace-only draft is "
-           "treated as nothing staged", consume_cause_research_section(draft) == "")
+        ck("staged_section: a whitespace-only draft is treated as nothing staged",
+           staged_section(draft, CAUSE_HEADING) == ("", ""))
 
         draft.write_text("\n---\n## 2026-09-15\n\nEvidence points toward "
                          "viral triggers (grade C).\n")
-        section = consume_cause_research_section(draft)
-        ck("consume_cause_research_section: real staged content becomes a "
-           "titled section", section.startswith("## Cause research")
-           and "viral triggers" in section)
-        ck("consume_cause_research_section: CONSUMES it -- the file reads "
-           "empty on a second call, so next week doesn't repeat it",
-           consume_cause_research_section(draft) == "")
+        section, raw = staged_section(draft, CAUSE_HEADING)
+        ck("staged_section: real staged content becomes a titled section",
+           section.startswith("## Cause research") and "viral triggers" in section)
+        ck("staged_section: S703 reading does NOT clear it (a failed build or "
+           "a dry run must not lose it)", staged_section(draft, CAUSE_HEADING)[1] == raw)
+        with open(draft, "a") as f:
+            f.write("\n---\n## 2026-09-16\n\nappended after the build\n")
+        clear_staged(draft, raw)
+        ck("clear_staged: after a send, removes what went out and keeps a "
+           "later append for next week",
+           "viral triggers" not in draft.read_text()
+           and "appended after the build" in draft.read_text())
+        draft.write_text("rewritten by someone else\n")
+        clear_staged(draft, raw)
+        ck("clear_staged: a file changed underneath is left alone",
+           draft.read_text() == "rewritten by someone else\n")
+        draft.write_text(raw + "\n")
+        clear_staged(draft, raw)
+        ck("clear_staged: exactly the sent text -> empty file", draft.read_text() == "")
 
         ck("assemble: an empty cause_section adds nothing (default "
            "behavior unchanged for every existing caller)",
@@ -833,8 +869,9 @@ def selftest():
 
     # ── S256: an empty synthesis holds the window (stubbed council, temp files) ──
     import types
-    global CAUSE_RESEARCH_DRAFT_PATH
+    global CAUSE_RESEARCH_DRAFT_PATH, REVIEWED_NOTES_PATH
     saved_draft, saved_ens = CAUSE_RESEARCH_DRAFT_PATH, sys.modules.get("ensemble")
+    saved_notes = REVIEWED_NOTES_PATH
     saved_trials = sys.modules.get("alopecia_trials")
     sys.modules["alopecia_trials"] = types.SimpleNamespace(
         brief_section=lambda: "## Trials watch — stub")
@@ -845,6 +882,7 @@ def selftest():
             {"key": "k", "title": "T", "source": "pubmed", "rank": 1, "label": "x"}]))
         sp = Path(td) / "state.json"
         CAUSE_RESEARCH_DRAFT_PATH = Path(td) / "draft.md"
+        REVIEWED_NOTES_PATH = Path(td) / "notes.md"
         try:
             for reply, want_day in (("", "2026-09-11"),
                                     ("## What changed\n\nx [1].", "2026-09-18")):
@@ -859,6 +897,16 @@ def selftest():
                    st["last_brief_day"] == want_day and st["count"] == 4
                    and m["brief_day"] == "2026-09-18"
                    and m["synthesis_empty"] == (not reply))
+            REVIEWED_NOTES_PATH.write_text("Podcast EP317 reviewed: no direct AA lead.\n")
+            _, md_n, m_n, _, _ = build(now=datetime(2026, 9, 18, 7), daily_dir=d,
+                                       state_path=sp, creds={})
+            ck("build: S703 reviewed notes ride in the brief under their own "
+               "heading, after the cause research and before the trials watch",
+               NOTES_HEADING in md_n and "no direct AA lead" in md_n
+               and md_n.index(NOTES_HEADING) < md_n.index("## Trials watch — stub")
+               and m_n["staged"]["notes"].startswith("Podcast EP317"))
+            ck("build: S703 building (a dry run, or a failed council) leaves the "
+               "staged notes in place", "EP317" in REVIEWED_NOTES_PATH.read_text())
             ck("build: the trials section rides in the brief",
                "## Trials watch — stub" in build(now=datetime(2026, 9, 18, 7),
                                                  daily_dir=d, state_path=sp, creds={})[1])
@@ -875,6 +923,7 @@ def selftest():
             else:
                 sys.modules["alopecia_trials"] = saved_trials
             CAUSE_RESEARCH_DRAFT_PATH = saved_draft
+            REVIEWED_NOTES_PATH = saved_notes
             if saved_ens is None:
                 sys.modules.pop("ensemble", None)
             else:

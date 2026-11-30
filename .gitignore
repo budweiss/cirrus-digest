@@ -147,6 +147,9 @@ media/
 
 # S321: live research caches and unreviewed memory remain on the research host.
 alopecia/research-state/
+# S703: brief staging files are runtime data on the research host.
+alopecia/cause_research_draft.md
+alopecia/reviewed_notes_draft.md
 
 /private/yahoo-review/
 /private/yahoo-schedule/
