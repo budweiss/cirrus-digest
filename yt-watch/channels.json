@@ -137,6 +137,14 @@
         "scope": "Mark Tilbury public-video evidence and existing businessidea criteria through the existing cloud Claude/Kimi scorer",
         "user_answer": "Allow the existing cloud scorer"
       }
+    },
+    {
+      "name": "Sam Witteveen",
+      "handle": "@samwitteveenai",
+      "channel_id": "UC55ODQSvARtgSyc8ThfiepQ",
+      "lane": "hardware",
+      "why": "Practical coverage of open local LLMs, model families, inference runtimes and agent tooling. Review Inkling 2 Mini and comparable releases for tests relevant to MacBook, CIRRUS and CUMULUS; treat creator claims as leads and verify them on our systems.",
+      "verified": "2026-12-01: channel page identity and live RSS title 'Sam Witteveen'; 15 videos in feed"
     }
   ]
 }
