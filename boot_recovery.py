@@ -61,6 +61,7 @@ LEASE_WAIT_S = 900      # Telewarden renews its lease every 5 min once both boxe
 SOON_H = 2              # a skipped job whose next run is this close is left to it
 TELEGRAM_KEEP_H = 24    # Bot API getUpdates: updates are not kept longer than 24 hours
 PRIVATE = re.compile(r"(?i)stock|personal")       # never re-run, never named (Telewarden)
+HB_AFTER_BOOT = "heartbeat newer than this boot"   # CIRRUS: a second boot run (S697)
 OURS = ("/etc/systemd/system/", str(Path.home() / ".config/systemd/user/"))
 
 # CATCHUP: skipped runs that are safe to start late (idempotent, no client message).
@@ -111,12 +112,23 @@ def boot_time():
     raise RuntimeError("no btime")
 
 
+def boot_id():
+    """The kernel's id for this boot. S697: the boot time in seconds is not one. On 12-01
+    CIRRUS's clock was stepped -1.0 s and +1.0 s just after boot, kern.boottime moved by a
+    second, and the 08:26 tick took the same boot for a new one."""
+    if DARWIN:
+        return sh(["sysctl", "-n", "kern.bootsessionuuid"])[1].strip() or f"btime {boot_time()}"
+    return Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+
+
 def last_alive(boot):
     """When the box was last seen alive before this boot: (epoch, source)."""
     if DARWIN:
         hb = STATE / "heartbeat"
         if hb.exists() and hb.stat().st_mtime < boot:
             return hb.stat().st_mtime, "heartbeat"
+        if hb.exists():     # only this daemon touches it, so this boot was already handled
+            return boot, HB_AFTER_BOOT
     else:
         try:
             prev = [b for b in json.loads(sh(["journalctl", "--list-boots", "--no-pager", "-o", "json"])[1])
@@ -496,6 +508,8 @@ def run(dry=False, since=None):
     out, problems = [], []
     out.append(f"Boot recovery {host.upper()}: booted {hhmm(boot)}, last alive {hhmm(start)} "
                f"({source}), off for {round((boot - start) / 3600, 1)} h.")
+    if source == HB_AFTER_BOOT:     # S697: never again a guessed 24 h outage and its re-runs
+        problems.append("⚠ boot recovery ran after this boot was already handled (heartbeat newer than the boot); downtime not counted, nothing re-run")
 
     ready = wait_ready(cfg, time.time() + WAIT_S)
     out.append("Ready after boot: " + ", ".join(f"{k} {v} s" for k, v in ready.items() if v is not None) + ".")
@@ -626,13 +640,16 @@ def first_run_this_boot():
     """Mark this boot as handled; False if it already was. Marked before the run, so a
     crash or a manual restart never repeats a summary (or re-opens a case set fixed)."""
     STATE.mkdir(parents=True, exist_ok=True)
-    mark, boot = STATE / "booted", boot_time()
+    mark, bid = STATE / "booted", boot_id()
     try:
-        if int(mark.read_text().strip()) == boot:
-            return False
-    except (OSError, ValueError):
-        pass
-    mark.write_text(f"{boot}\n")
+        old = mark.read_text().strip()
+    except OSError:
+        old = ""
+    if old == bid or (old.isdigit() and abs(int(old) - boot_time()) < 120):   # or a pre-S697 mark
+        if old != bid:
+            mark.write_text(f"{bid}\n")
+        return False
+    mark.write_text(f"{bid}\n")
     return True
 
 

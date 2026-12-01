@@ -128,21 +128,21 @@ class Cumulus2Summary(unittest.TestCase):
 class OncePerBoot(unittest.TestCase):
     def test_boot_run_once_then_heartbeats(self):
         with tempfile.TemporaryDirectory() as td:
-            with patch.object(B, "STATE", Path(td)), patch.object(B, "boot_time", return_value=1000), \
-                    patch.object(B, "run", return_value=0) as run:
+            with patch.object(B, "STATE", Path(td)), patch.object(B, "boot_id", return_value="boot-a"), \
+                    patch.object(B, "boot_time", return_value=1000), patch.object(B, "run", return_value=0) as run:
                 B.auto()
                 B.auto()
                 self.assertEqual(run.call_count, 1)
                 self.assertTrue((Path(td) / "heartbeat").exists())
-            with patch.object(B, "STATE", Path(td)), patch.object(B, "boot_time", return_value=2000), \
-                    patch.object(B, "run", return_value=0) as run:
+            with patch.object(B, "STATE", Path(td)), patch.object(B, "boot_id", return_value="boot-b"), \
+                    patch.object(B, "boot_time", return_value=2000), patch.object(B, "run", return_value=0) as run:
                 B.auto()
                 self.assertEqual(run.call_count, 1)
 
     def test_unit_start_runs_once_per_boot_but_dry_runs_always_look(self):
         with tempfile.TemporaryDirectory() as td:
-            with patch.object(B, "STATE", Path(td)), patch.object(B, "boot_time", return_value=1000), \
-                    patch.object(B, "run", return_value=0) as run:
+            with patch.object(B, "STATE", Path(td)), patch.object(B, "boot_id", return_value="boot-a"), \
+                    patch.object(B, "boot_time", return_value=1000), patch.object(B, "run", return_value=0) as run:
                 B.main([])
                 B.main([])
                 B.main(["--dry-run"])
@@ -158,7 +158,38 @@ class OncePerBoot(unittest.TestCase):
             os.utime(hb, (t, t))
             with patch.object(B, "STATE", Path(td)), patch.object(B, "DARWIN", True):
                 self.assertEqual(B.last_alive(time.time())[1], "heartbeat")
-                self.assertEqual(B.last_alive(t - 60)[1], "unknown, assumed 24 h")
+                # S697: a heartbeat newer than the boot means this boot was already handled.
+                # Never the guessed 24 h outage (12-01: 25 false skips and 3 needless re-runs).
+                self.assertEqual(B.last_alive(t - 60), (t - 60, B.HB_AFTER_BOOT))
+            with patch.object(B, "STATE", Path(td) / "none"), patch.object(B, "DARWIN", True):
+                self.assertEqual(B.last_alive(t)[1], "unknown, assumed 24 h")   # first install
+
+    def test_boot_time_moving_a_second_is_still_the_same_boot(self):
+        # 12-01 08:15 on CIRRUS: clock stepped -1.014 s, then +1.003 s; kern.boottime moved
+        # from ...920 to ...921 and the 08:26 tick ran the boot recovery a second time.
+        with tempfile.TemporaryDirectory() as td:
+            with patch.object(B, "STATE", Path(td)), patch.object(B, "boot_id", return_value="1F81-boot"), \
+                    patch.object(B, "run", return_value=0) as run:
+                with patch.object(B, "boot_time", return_value=1796130920):
+                    B.auto()
+                with patch.object(B, "boot_time", return_value=1796130921):
+                    B.auto()
+                self.assertEqual(run.call_count, 1)
+
+    def test_a_pre_s697_mark_counts_as_this_boot_and_is_upgraded(self):
+        with tempfile.TemporaryDirectory() as td:
+            (Path(td) / "booted").write_text("1796130921\n")
+            with patch.object(B, "STATE", Path(td)), patch.object(B, "boot_id", return_value="1F81-boot"), \
+                    patch.object(B, "boot_time", return_value=1796130921), \
+                    patch.object(B, "run", return_value=0) as run:
+                B.auto()
+                self.assertEqual(run.call_count, 0)
+                self.assertEqual((Path(td) / "booted").read_text().strip(), "1F81-boot")
+            with patch.object(B, "STATE", Path(td)), patch.object(B, "boot_id", return_value="next-boot"), \
+                    patch.object(B, "boot_time", return_value=1798809321), \
+                    patch.object(B, "run", return_value=0) as run:
+                B.auto()
+                self.assertEqual(run.call_count, 1)
 
 
 if __name__ == "__main__":

@@ -217,9 +217,13 @@ def decide(month, state, statuses, cost_per_1k, switch_at=SWITCH_AT_USD):
     return "postpaid", f"Postpaid use ${usd:.2f} of ${switch_at:.0f}", usd
 
 
-def _remote(args):
-    r = subprocess.run(SSH + ["-n", C1, f"cd {C1_DIR} && python3 brave_plan.py --local {args}"],
-                       capture_output=True, text=True, timeout=180)
+def _remote(args, tries=1):
+    for attempt in range(tries):
+        r = subprocess.run(SSH + ["-n", C1, f"cd {C1_DIR} && python3 brave_plan.py --local {args}"],
+                           capture_output=True, text=True, timeout=180)
+        if r.returncode != 255 or attempt == tries - 1:
+            break
+        time.sleep(20)
     lines = [l for l in r.stdout.splitlines() if l.strip()]
     if r.returncode != 0 or not lines:
         raise RuntimeError(f"cumulus1 '--local {args.split()[0]}' failed (rc {r.returncode})")
@@ -238,7 +242,9 @@ def run(now=None, dry=False, local=None, remote=None, log=None):
     now = now or datetime.now()
     month = now.strftime("%Y-%m")
     local = local or {"status": local_status, "use": local_use, "probe": local_probe}
-    remote = remote or {"status": lambda m: _remote(f"status {m}"),
+    # S697: only the read-only status call retries an ssh failure (rc 255). At boot the
+    # LAN is not up yet: 12-01 08:15, 6 s after boot, it failed and waited 30 min.
+    remote = remote or {"status": lambda m: _remote(f"status {m}", tries=4),
                         "use": lambda p: _remote(f"use {p}"),
                         "probe": lambda: _remote("probe")}
     boxes = {"cirrus": local, "cumulus1": remote}
