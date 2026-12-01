@@ -190,6 +190,11 @@ CADENCE_H = {
     # where the cap is hit every day still can't become a permanent false
     # OVERDUE for a job that simply never records.
     "alopeciaagent":    26,
+    # S685 ALOPECIA weekly research synthesis. Sat 07:00 CUMULUS. 24*8, the
+    # alopeciabrief reasoning: one missed Saturday shows before the next is due.
+    # Registered in the same change that armed the timer (T44); main() records
+    # on both the sent and the send_guard-held path.
+    "alopeciasynthesis": 24 * 8,
     # S497: CUMULUS user timer every 10 min (fleet-autoreconcile.timer); watched from
     # day one so a clearer that stops running, or a stale controller, is visible.
     "fleetautoreconcile": 1,
@@ -223,6 +228,7 @@ REMOTE_JOBS   = {"billsnow", "billnewdev", "billsam", "billsampreflight", "pedag
                  "alopeciacollect",                       # S82, runs on CUMULUS
                  "alopeciabrief",                         # S95, runs on CUMULUS
                  "alopeciaagent",                         # S177, runs on CUMULUS
+                 "alopeciasynthesis",                     # S685, runs on CUMULUS
                  "fleetautoreconcile",                    # S497, CUMULUS user timer
                  "fleetqualify",                          # S497, CUMULUS user timer
                  "newsletterfetch",                       # S528, runs on CUMULUS

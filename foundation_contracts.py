@@ -159,6 +159,9 @@ def valid(task, text, user=''):
             return 'WHAT I DID NOT CHECK' in text.upper()
         if task == 'alopecia-brief':
             return medical_brief_valid(text, user)
+        if task == 'alopecia-synthesis':
+            from alopecia_synthesis import validate_synthesis
+            return validate_synthesis(text, user)
         if task == 'intake-answer':
             return len(text.strip()) >= 80
         return False

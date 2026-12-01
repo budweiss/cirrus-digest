@@ -1,0 +1,21 @@
+[Unit]
+Description=ALOPECIA weekly research synthesis — Saturday 07:00
+
+# Day agreed by Buddy (S685, 2026-11-24: "Build the alopecia design as written";
+# docs/evaluations/s685-alopecia-widened/DESIGN.md names Saturday mornings).
+# Slot from a LIVE window-audit (S685, no policy violations): CUMULUS Sat has
+# 04:40 foundation-renewal, 05:45 alopecia-collect, 05:50 alopecia-agent,
+# 06:30 halftime-catalogue, 07:05 model report, 09:05 immaculate-saturday-final.
+# 07:00 sits AFTER the collector and agent, so Saturday's own collection is in
+# the synthesis, and finishes before the 08:00 local-use window. It is a day
+# after the Friday brief, so the two alopecia emails never land together.
+#
+# Persistent=true: a box that was down on Saturday still sends when it comes back.
+# send_guard blocks a second send the same day, and the window is "since the
+# synthesis we actually sent", so a late run covers the gap instead of skipping it.
+[Timer]
+OnCalendar=Sat *-*-* 07:00:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
