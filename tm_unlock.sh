@@ -89,9 +89,8 @@ DELAY=6
 
 # S697: since S626 names the volume by UUID, `diskutil info` fails until the drive's
 # APFS volume has appeared, so the not-present check below gave up on attempt 1 at
-# the last three boots (11-14 22:41, 11-27 19:05:42, 12-01 08:15:27; on 12-01 the
-# drive was published at 08:15:26). Backups stayed locked until the next run 15 min
-# later. Within 10 minutes of boot, wait for it first, at most 3 minutes.
+# both boots since (11-27 19:05:42, 12-01 08:15:27; on 12-01 the drive was published
+# at 08:15:26). Backups stayed locked until the next run 15 min later. Within 10 minutes of boot, wait for it first, at most 3 minutes.
 BOOT=$(sysctl -n kern.boottime 2>/dev/null | sed -E 's/^\{ sec = ([0-9]+),.*/\1/')
 case "$BOOT" in ''|*[!0-9]*) BOOT=0 ;; esac
 WAITED=0
