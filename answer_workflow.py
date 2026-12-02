@@ -236,7 +236,7 @@ class Models:
         provider, reply = dispatch.dispatch(
             SYSTEM, user, self.creds, candidates=records,
             capability=CAPABILITY, task=TASK, max_cost_usd=0.50, pool=pool,
-            privacy=privacy, min_quality=1.0, max_tokens=1800, session_id=session_id)
+            privacy=privacy, min_quality=1.0, max_tokens=4000, session_id=session_id)
         return {"provider": provider, "model": lp.last_model(), "raw": reply}
 
 

@@ -193,7 +193,7 @@ def call_local(task_class: str, prompt: str) -> str:
              "and factual.")
     try:
         result, tier = llm_providers.call_local_first(
-            system, prompt, creds, max_tokens=2048 if brainstorming else 1024, task="alopecia-agent")
+            system, prompt, creds, max_tokens=4000 if brainstorming else 2048, task="alopecia-agent")
     except llm_providers.ProviderError as e:
         result, tier = f"ERROR: {e}", "none"
     _log("action", "call_local", f"{task_class}: {prompt[:80]}", f"[{tier}] {result[:120]}")
