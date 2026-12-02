@@ -20,7 +20,7 @@ CONTRACT = ("answer_workflow.py", "conversation_memory.py", "bot_workflow.py",
             "capability_dispatch.py", "capability_admission.py", "answer_workflow_eval.py",
             "inbox_evidence.py", "answer_attempts.py", "llm_providers.py", "answer_workflow_cli.py", "workflow_mail_sources.py",
             "approval_grace.py", "knowledge_freshness.py")
-MAX_TOKENS = 1800
+MAX_TOKENS = 4000   # = answer_workflow.Models dispatch since 5fbda70; qualify the limit production uses (S704)
 
 
 def fixtures():
