@@ -85,23 +85,54 @@ _PLACE_RX = re.compile(
     r"BLOCK|BLK|LOT|LOTS|TRACT|PLAT|POD|PARCEL|VILLAGE|APTS|APARTMENTS|"
     r"CENTRE|CENTER|ROAD|LANE|STREET|AVENUE|BOULEVARD|HIGHWAY|TERRACE|"
     r"SQUARE|PLAZA|ESTATES|ACRES|HEIGHTS|COMMONS|CROSSING|LANDING|"
-    r"SUBDIVISION|DEVELOPMENT|COURT|CIRCLE)\b"
+    r"SUBDIVISION|DEVELOPMENT|COURT|CIRCLE|COMMUNITY|COMMUNITIES)\b"
     r"|\b[A-Z]-\d+\b)",                    # a section designator like H-2
     re.IGNORECASE)
 
+# S707, 2026-12-03 (Buddy: "fix the person-named records in the HOA refresh").
+# _PERSON_RX needs an initial, an "&" or a trust word, so plain "SURNAME GIVEN
+# [MIDDLE]" owners survived the S75 prune: 38 of them ("Hoag Walter", "Rhoads
+# Kathleen Ann", "Bui Tam Nguyen Hoang") sat in the CRM until 12-03, and the
+# daily refresh researched them. A bare two-word name is no evidence of a
+# person in general -- most CRM records named that way are subdivisions
+# ("Hunters Ridge") -- so this widens ONLY for the county OWNER pulls. Those
+# admitted an owner because its name contained the letters HOA, so an owner
+# name there with no association, place or company word is a private owner.
+# Known limit: a marker-less subdivision owner there ("Shoal Harbor") would be
+# selected too. None existed on 12-03; the dry run is read by hand before --live.
+OWNER_SOURCES = ("sussex_county_gis", "kent_county_gis")
+# The reverse: these sources list associations and subdivisions, never owners.
+# The 12-03 dry run selected "Edenridge I" from New Castle's association
+# directory -- "<word> <capital>" is the "Rhoads J" person shape, and here it
+# is a section number. Found by reading the dry run, like the S75 cases.
+ASSOCIATION_SOURCES = ("nccde_association_directory", "nccde_parcel_subdiv")
+# Companies are not people. "Ocean Shoals LLC" matched HOA inside SHOALS; it is
+# not an association either, but deleting businesses is not this tool's job.
+_COMPANY_RX = re.compile(r"\b(LLC|L L C|INC|CORP|CORPORATION|CO|COMPANY|LP|LLP|LTD)\b",
+                         re.IGNORECASE)
+# "Bayside HOA" names an association. _ASSOC_RX leaves bare HOA out because it
+# is also a given name, so here it only stops the owner-source widening.
+_HOA_WORD_RX = re.compile(r"\bHOA\b", re.IGNORECASE)
 
-def looks_like_a_person(name: str) -> bool:
+
+def looks_like_a_person(name: str, source: str = None) -> bool:
     n = (name or "").strip()
+    if source in ASSOCIATION_SOURCES:
+        return False
     if _ASSOC_RX.search(n) or _PLACE_RX.search(n):
         return False
-    return bool(_PERSON_RX.search(n))
+    if _PERSON_RX.search(n):
+        return True
+    return (source in OWNER_SOURCES and len(n.split()) >= 2
+            and not _COMPANY_RX.search(n) and not _HOA_WORD_RX.search(n))
 
 
 def select(db_path=None):
     """-> (to_delete, kept_because_researched). Never returns a name twice."""
     to_delete, researched = [], []
     for ent in entity_kb.list_entities(PROJECT, db_path=db_path):
-        if not looks_like_a_person(ent.get("name")):
+        if not looks_like_a_person(ent.get("name"),
+                                   (ent.get("state") or {}).get("source")):
             continue
         evs = entity_kb.get_events(PROJECT, slug=ent["slug"], db_path=db_path)
         meaningful = [e for e in evs
@@ -204,6 +235,24 @@ def selftest() -> bool:
                   "Bunker Hill Centre I", "G & C Lane Road",
                   "Limestone Hills H-2"):
             checks.append((f"association kept :: {n[:30]}", not looks_like_a_person(n)))
+
+        # S707: plain SURNAME GIVEN owners from the county owner pulls. These
+        # shapes are the real ones the 12-03 CRM scan found (names changed).
+        own = "sussex_county_gis"
+        for n in ("Hoag Walter", "Hoagland Joanne", "Rhoads Kathleen Ann",
+                  "Bui Tam Nguyen Hoang", "Montiel-Ochoa Eleanor",
+                  "Emma-Rhoads Georgeanne Teresa"):
+            checks.append((f"owner-pull individual rejected :: {n}",
+                           looks_like_a_person(n, own)))
+        for n, src in (("Ocean Shoals LLC", own), ("Shoals INC The", own),
+                       ("Community Hoap LLC", own), ("Bayside HOA", own),
+                       ("Beachside community, Ocean View (Capano)", own),
+                       ("Hunters Ridge", None), ("Hoag Walter", None),
+                       ("Hoag Walter", "nccde_parcel_subdiv"),
+                       ("Edenridge I", "nccde_association_directory"),
+                       ("Shoalwater", own)):
+            checks.append((f"not selected :: {n[:30]} ({src})",
+                           not looks_like_a_person(n, src)))
 
         entity_kb.upsert_entity(PROJECT, "rhoads-a", "Rhoads Kathleen A",
                                 fields={"county": "Sussex"}, db_path=db)
