@@ -94,6 +94,7 @@ QUIET_H = 72
 QUIET_NOTE = "quiet: no occurrence for 3 days; reopens if it comes back"
 CLIENT_DONE = ("sent_verified", "noted", "waiting_on_client")   # = client_research_agent.DONE
 WEEKLY_DAY, WEEKLY_HOUR = 6, 18   # Sunday 18:00: Buddy's "recap at the end of the week"
+RECAP_MAX = 10           # S707: closed cases listed by name in the weekly recap
 SOURCE_ALARM_H = 1       # a source failing this long counts against the pass
 SILENT_H = 36            # a box that sends daily has stopped copying
 NOTIFY_PER_DAY = 6
@@ -402,7 +403,7 @@ NAME_START_RE = re.compile(r"^\W*([\w.@-]+)(?: \([^)]*\))?:\s")
 SKY_NOT_NAMES = {"checked", "check", "new", "ok", "note", "review", "verified", "summary",
                  "daily", "incident", "heartbeat", "result", "results", "findings", "status",
                  "update", "correction", "fixed", "still", "done", "cumulus", "cirrus", "both",
-                 "found", "skywarden"}
+                 "found", "skywarden", "journal"}
 
 
 def sky_key(item):
@@ -423,18 +424,31 @@ def _finding_line(line):
     return bool(m) and m[1].lower() not in SKY_NOT_NAMES and len(line) <= 300
 
 
+# S707: Skywarden's verdict that a flagged job is fine ("flagged overdue — ACTUALLY
+# RUNNING (activating) at check time") is an all-clear, not a finding.
+SKY_ALLCLEAR_RE = re.compile(r"(?i)\bactually (?:healthy|running|ok|fine|active)\b")
+
+
 def sky_items(text):
     """Warning findings in a Skywarden summary: its contract (supervisor/CLAUDE.md
     sec 6) puts a headline first, one finding per line, and an OK: line last. An
-    older single-paragraph summary is split into sentences."""
+    older single-paragraph summary is split into sentences.
+    S707: a sentence that names no unit or job is Skywarden's reasoning about the
+    finding before it ("Not a systemd failure, not allowlisted for restart."), so it
+    joins that finding. Alone, 51 such sentences became cases of their own (11-19 to
+    12-03), most of the 101 the 12-03 brief listed as waiting for a session."""
     lines = [l.strip() for l in text.splitlines() if l.strip()]
     parts = []
     for l in lines[1:] if len(lines) > 1 else lines:
         if re.match(r"(?i)^OK\b", l):
             continue
-        parts += ([l] if _finding_line(l)
-                  else [x.strip() for x in SKY_SPLIT_RE.split(l) if x.strip()])
-    return [x for x in parts if _warns(x)][:20]
+        for x in ([l] if _finding_line(l)
+                  else [x.strip() for x in SKY_SPLIT_RE.split(l) if x.strip()]):
+            if parts and sky_key(parts[-1]) and not sky_key(x):
+                parts[-1] += " " + x
+            else:
+                parts.append(x)
+    return [x for x in parts if _warns(x) and not SKY_ALLCLEAR_RE.search(x)][:20]
 
 
 def warning_items(text):
@@ -576,10 +590,15 @@ def touch_case(cases, cid, row, item, now, cache, notices):
             c["explanation"] = explain(c, cache)
         c["history"].append({"t": now, "status": c["status"], "note": "first seen"})
     if (c["status"] == "accepted" and c.get("quiet_at") and row["t"] > c["quiet_at"]):
-        c["status"] = "needs-buddy"
         c.pop("quiet_at")
-        c["history"].append({"t": now, "status": "needs-buddy",
-                             "note": "came back after going quiet; already reported, no new message"})
+        if c.pop("quiet_from", None) == "waiting":   # S707: never reported, so not his yet
+            c["status"] = "new"
+            c["history"].append({"t": now, "status": "new",
+                                 "note": "came back after going quiet; the repair worker takes it again"})
+        else:
+            c["status"] = "needs-buddy"
+            c["history"].append({"t": now, "status": "needs-buddy",
+                                 "note": "came back after going quiet; already reported, no new message"})
     c["count"] += 1
     c["last"] = max(c["last"], row["t"])
     d = _day(row["t"])
@@ -598,8 +617,15 @@ def touch_case(cases, cid, row, item, now, cache, notices):
         # Buddy (11-11): no message for something we can still correct. The fixer
         # takes regressed cases first; only a needs-buddy case messages him.
         c["status"] = "regressed"
-        c["history"].append({"t": now, "status": "regressed",
-                             "note": f"came back after the fix ({c.get('commit') or 'no commit'})"})
+        note = f"came back after the fix ({c.get('commit') or 'no commit'})"
+        if k:
+            # S707: case-vendor came back on 12-03 still titled "Vendor-mail reminders:
+            # none open" and sat in the fixer's queue; a vendor reminder is Buddy's call.
+            c["title"] = k["title"]
+            if k["status"] == "needs-buddy":
+                c["status"] = "needs-buddy"
+                note += "; Buddy's call, no new message"
+        c["history"].append({"t": now, "status": c["status"], "note": note})
     return c
 
 
@@ -665,10 +691,14 @@ def client_waits(cases, traces, now, notices):
 
 
 def retire_quiet(cases, now):
+    """S707: a case waiting for a session closes the same way. None ever left: the
+    12-03 brief listed 101, 75 of them quiet for 3 to 19 days (the 11-26 DNS outage,
+    one-off Skywarden sentences), so the live ones could not be seen."""
     for c in cases.values():
-        if (c["status"] == "needs-buddy" and c["job"] != "client_request"
+        waiting = waiting_for_session(c)
+        if ((c["status"] == "needs-buddy" or waiting) and c["job"] != "client_request"
                 and now - c["last"] >= QUIET_H * 3600):
-            c.update(status="accepted", quiet_at=now)
+            c.update(status="accepted", quiet_at=now, **({"quiet_from": "waiting"} if waiting else {}))
             c["history"].append({"t": now, "status": "accepted", "note": QUIET_NOTE})
 
 
@@ -868,12 +898,18 @@ def weekly_text(since, now):
     if changes:
         out.append(f"\nImproved ({len(changes)}):")
         out += [f"- {e['text'][:200]}" for e in changes]
+    # S707: a cleanup can close 90 cases in a week; Buddy listens to this, so the
+    # closed lists show the newest few and a count.
+    more = lambda lst: [f"- and {len(lst) - RECAP_MAX} more"] if len(lst) > RECAP_MAX else []
     if accepted:
+        accepted.sort(key=lambda x: -x[0]["last"])
         out.append(f"\nClosed as by design ({len(accepted)}):")
-        out += [f"- {_clip(c['title'], 80)}: {_clip(h.get('note', ''), 120)}" for c, h in accepted]
+        out += [f"- {_clip(c['title'], 80)}: {_clip(h.get('note', ''), 120)}"
+                for c, h in accepted[:RECAP_MAX]] + more(accepted)
     if quiet:
+        quiet.sort(key=lambda x: -x[0]["last"])
         out.append(f"\nWent quiet, closed until it comes back ({len(quiet)}):")
-        out += [f"- {_clip(c['title'], 80)}" for c, h in quiet]
+        out += [f"- {_clip(c['title'], 80)}" for c, h in quiet[:RECAP_MAX]] + more(quiet)
     if needs:
         out.append(f"\nStill needs you ({len(needs)}):")
         out += [f"- {_clip(c['title'], 80)}" for c in needs]
@@ -1449,6 +1485,26 @@ def selftest():
                       and sky_items("Checked: nothing overdue (CUMULUS 10 offered). CIRRUS UNREADABLE (timeout).")
                       == ["CIRRUS UNREADABLE (timeout)."]
                       and sky_key("Promises: nothing overdue. CIRRUS UNREADABLE (timeout).") == "promises")
+                # S707: the 12-02 13:13 and 12-03 10:00 passes, shortened. Each named one
+                # finding; the rest was reasoning that made a case per sentence.
+                s1 = sky_items(
+                    "Daily check 12-02 (heartbeat-triggered review)\n"
+                    "tailscalehealcumulus: unit is cirrus-tailscaleheal.service (every-5min self-heal). "
+                    "Only the 13:10:23 run logged CONTROL_UNREACHABLE cumulus1 (c2 OK); exited 0/SUCCESS "
+                    "same as all 10 prior runs this hour (all OK), so this is one blip in a long run of "
+                    "clean checks and nothing that needs a restart or a ticket from me today at all. "
+                    "Not a systemd failure, not allowlisted for restart. Single transient blip.\n"
+                    "- hoaleads (cirrus-hoaleads): flagged overdue — ACTUALLY RUNNING (activating) at check time.")
+                s2 = sky_items(
+                    "Daily check 12-03\n"
+                    "stalled:hoaleads: re-verified via tail_journal — service exited 0/SUCCESS at 03:02 EST. "
+                    "Root cause confirmed: repeated HTTP 403 from the county site. "
+                    "This is a completeness issue, not a process failure — not restarting per §3a.")
+                check("S707: Skywarden's reasoning joins the finding it is about; 'ACTUALLY RUNNING' is clear",
+                      len(s1) == 1 and sky_key(s1[0]) == "tailscalehealcumulus" and "Not a systemd" in s1[0]
+                      and len(s2) == 1 and sky_key(s2[0]) == "hoaleads" and "not a process failure" in s2[0]
+                      and sky_items("Daily check\nNot alerting — stale, already surfaced.")
+                      == ["Not alerting — stale, already surfaced."])
                 check("S685: the reader script passes the full text, held flag and kind",
                       '"held": held' in _SKY_SCRIPT and 'r.get("summary")' in _SKY_SCRIPT
                       and '"kind"' in _SKY_SCRIPT and "telewarden-lease" in _SKY_LEASE)
@@ -1482,6 +1538,39 @@ def selftest():
                            back + 5, {}, qn)
                 check("S701: it reopens as needs-buddy when it comes back, with no new message",
                       qc["tw-q"]["status"] == "needs-buddy" and "quiet_at" not in qc["tw-q"] and qn == [])
+                # S707: a case waiting for a session closes after 3 quiet days and, never
+                # having been reported, comes back to the repair worker, not to Buddy.
+                wnote = {"t": T, "status": "explained", "note": WAITING_NOTE + " (x)"}
+                wc = {"tw-w": dict(base_c, id="tw-w", job="x", title="w", sample="w", status="explained",
+                                   history=[wnote]),
+                      "tw-s": dict(base_c, id="tw-s", job="x", title="s", sample="s", status="explained",
+                                   history=[dict(wnote, note="S674: fix in; proof Friday")])}
+                retire_quiet(wc, T + QUIET_H * 3600 + 60)
+                check("S707: a waiting case quiet 3 days closes; a session-explained one stays",
+                      wc["tw-w"]["status"] == "accepted" and wc["tw-w"].get("quiet_from") == "waiting"
+                      and wc["tw-s"]["status"] == "explained")
+                touch_case(wc, "tw-w", {"t": back, "source": "cirrus", "job": "x"}, "w", back + 5, {}, qn)
+                check("S707: a quiet waiting case that comes back goes to the worker as new, no message",
+                      wc["tw-w"]["status"] == "new" and "quiet_from" not in wc["tw-w"] and qn == [])
+                _save("cases.json", {f"tw-{i}": dict(base_c, id=f"tw-{i}", job="x", title=f"q{i}",
+                                                     sample="", status="accepted", last=T + i,
+                                                     history=[{"t": T + 60, "status": "accepted",
+                                                               "note": QUIET_NOTE}])
+                                     for i in range(RECAP_MAX + 5)})
+                wt = weekly_text(T, T + 120)
+                check("S707: the recap names the newest closed cases and counts the rest",
+                      f"({RECAP_MAX + 5}):" in wt
+                      and "- and 5 more" in wt and f"q{RECAP_MAX + 4}" in wt and "- q0\n" not in wt)
+                vc = {}
+                touch_case(vc, "case-vendor", {"t": T, "source": "cirrus", "job": "vendor_mail_watch"},
+                           "x", T, {}, qn)
+                vc["case-vendor"].update(status="fixed", fixed_at=T + 10, commit="none",
+                                         title="Vendor-mail reminders: none open")
+                touch_case(vc, "case-vendor", {"t": T + 3600, "source": "cirrus", "job": "vendor_mail_watch"},
+                           "⚠️ Vendor/account mail needs attention", T + 3600, {}, qn)
+                check("S707: a known case that comes back gets its own title and status, no message",
+                      vc["case-vendor"]["title"] == "Vendor-mail reminder open"
+                      and vc["case-vendor"]["status"] == "needs-buddy" and qn == [])
             os.environ["TELEWARDEN_DIR"] = td
         finally:
             if old is None:
