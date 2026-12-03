@@ -45,3 +45,58 @@ class ScreeningTests(unittest.TestCase):
             self.assertEqual(wire.call_args.kwargs['extra']['response_format'],schema)
             lp._vllm({'vllm_url':'http://fixture','vllm_model':'m'},'s','u',8000)
             self.assertNotIn('response_format',wire.call_args.kwargs['extra'])
+
+
+class FittedLocalScreenTests(unittest.TestCase):
+    """S707: hoa_daily_research packs local batches to the size plan() admits."""
+    def setUp(self):
+        import hoa_daily_research
+        from capability_selection import NoEligibleModel
+        self.fit, self.NoEligibleModel = hoa_daily_research._fitted_local_screen, NoEligibleModel
+    def refused(self):
+        try:
+            raise self.NoEligibleModel('no validated model meets requirements')
+        except self.NoEligibleModel as cause:
+            exc = lp.ProviderError('capability selection unavailable or requirements unmet')
+            exc.__cause__ = cause
+            return exc
+    def rows(self, c): return [{'idx': i, 'lead': False, 'type': 'other', 'community': '', 'why': 't'} for i in range(len(c))]
+    def test_batches_shrink_to_what_plan_admits_and_keep_global_indexes(self):
+        sizes = []
+        def screen(c, creds):
+            if len(c) > 9: raise self.refused()
+            sizes.append(len(c)); return self.rows(c)
+        out = self.fit(screen, list(range(21)), {})
+        self.assertEqual(sizes, [9, 9, 3])
+        self.assertEqual([r['idx'] for r in out], list(range(21)))
+    def test_one_local_retry_after_a_failed_call(self):
+        calls = []
+        def screen(c, creds):
+            calls.append(len(c))
+            if len(calls) == 1: raise lp.ProviderError('selected model output failed validation')
+            return self.rows(c)
+        self.assertEqual(len(self.fit(screen, list(range(5)), {})), 5)
+        self.assertEqual(calls, [5, 5])
+    def test_second_failure_raises_so_the_council_runs_once(self):
+        calls = []
+        def screen(c, creds):
+            calls.append(len(c)); raise lp.ProviderError('selected model output failed validation')
+        with self.assertRaises(lp.ProviderError):
+            self.fit(screen, list(range(5)), {})
+        self.assertEqual(calls, [5, 5])
+    def test_accounting_error_is_not_retried(self):
+        calls = []
+        def screen(c, creds):
+            calls.append(1); raise lp.AccountingError('ledger unavailable')
+        with self.assertRaises(lp.AccountingError):
+            self.fit(screen, list(range(5)), {})
+        self.assertEqual(calls, [1])
+    def test_unqualified_route_keeps_the_previous_council(self):
+        self.assertIsNone(self.fit(lambda c, creds: None, list(range(5)), {}))
+    def test_refused_at_one_item_falls_back(self):
+        calls = []
+        def screen(c, creds):
+            calls.append(len(c)); raise self.refused()
+        with self.assertRaises(lp.ProviderError):
+            self.fit(screen, list(range(3)), {})
+        self.assertEqual(calls, [3, 2, 1, 1])

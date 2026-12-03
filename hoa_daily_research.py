@@ -292,6 +292,44 @@ def _hoa_write_matches(name, db_path=None):
             if identity and _hoa_identity(e["name"]) == identity]
 
 
+def _fitted_local_screen(screen, cands, creds):
+    """S707: hoa_monitor's local screen, one batch per call, each sized to fit.
+
+    plan() admits a local call only if the prompt (date block included), the
+    items and 1,024 bytes, plus 8,000 output tokens, fit the reviewed
+    16,345-token capacity. Since the S650 date block (11-17) a batch of 10 or
+    more full snippets does not fit, so the paid council screened on 8 nights
+    from 11-24 to 12-03. A batch refused for size (NoEligibleModel: no call was
+    made) shrinks. A batch that fails after a call is retried once, still local.
+    A second failure still sends the whole request to the council once.
+    Done here because hoa_monitor.py is pinned by the foundation:hoa-leads route.
+    """
+    import llm_providers as lp
+    from capability_selection import NoEligibleModel
+    rows, start = [], 0
+    while start < len(cands):
+        size, retried = min(12, len(cands) - start), False
+        while True:
+            try:
+                part = screen(cands[start:start + size], creds)
+                break
+            except lp.AccountingError:
+                raise
+            except lp.ProviderError as exc:
+                if isinstance(exc.__cause__, NoEligibleModel) and size > 1:
+                    size -= 1
+                    continue
+                print(f"[screen] local batch of {size} failed: {exc}")
+                if retried:
+                    raise
+                retried = True
+        if part is None:
+            return None
+        rows.extend(dict(r, idx=r["idx"] + start) for r in part)
+        start += size
+    return rows
+
+
 def run_discovery(creds: dict = None, dry_run: bool = False, db_path: str = None,
                   screened_path=None, today: str = None) -> dict:
     """Search for community mentions via hoa_monitor's existing gather+
@@ -320,7 +358,12 @@ def run_discovery(creds: dict = None, dry_run: bool = False, db_path: str = None
     fresh = [c for c in cands if c["url"] not in seen
              and screened.get(c["url"], [0])[0] < SCREEN_LIMIT]
     batch = fresh[:screen_cap]
-    leads = hoa_monitor.council_filter(batch, creds) if batch else []
+    local_screen = hoa_monitor._qualified_local_screen   # read by council_filter at call time
+    hoa_monitor._qualified_local_screen = lambda c, cr: _fitted_local_screen(local_screen, c, cr)
+    try:
+        leads = hoa_monitor.council_filter(batch, creds) if batch else []
+    finally:
+        hoa_monitor._qualified_local_screen = local_screen
     council_kept = len(leads)
 
     # S635: the screen's judgement is not the last word. It called two state
@@ -597,7 +640,8 @@ def selftest() -> bool:
             load_seen=lambda: {"https://redirect.example/token-1"},
             council_filter=lambda c, creds: [{"url": c[0]["url"], "community": "Hearthstone Manor",
                                               "type": "distress", "why": "Balcony fees"}],
-            _resolve_url=lambda u: article, save_seen=lambda s: None)
+            _resolve_url=lambda u: article, save_seen=lambda s: None,
+            _qualified_local_screen=lambda c, creds: None)
         saved = sys.modules.get("hoa_monitor")
         sys.modules["hoa_monitor"] = fake
         try:
@@ -629,6 +673,13 @@ def selftest() -> bool:
             checks.append(("search reaches past the screen cap but the screen gets at most 60",
                            len(batches[0]) == 60 and res["candidates"] == 70))
             checks.append(("the screen cap is restored after the search", fake.MAX_CANDIDATES == 60))
+            # S707: the screen sees the size-fitting local wrapper; it is restored after.
+            unwrapped, during = fake._qualified_local_screen, []
+            fake.council_filter = lambda c, creds: during.append(fake._qualified_local_screen) or []
+            run_discovery({}, dry_run=True, db_path=db_path, screened_path=screened_file, today="2026-11-05")
+            checks.append(("the screen uses the fitted local screen, restored afterwards",
+                           during and during[0] is not unwrapped
+                           and fake._qualified_local_screen is unwrapped))
             checks.append(("an article rejected 3 times rests, letting new ones in",
                            [b[0]["url"] for b in batches[:4]] == ["https://news.example/0"] * 3
                            + ["https://news.example/60"] and res["resting_articles"] == 60))

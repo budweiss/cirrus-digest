@@ -503,7 +503,14 @@ LOCAL_FIRST_TASKS = {
     "halftime_routing":      0.25,
     "intake:promise_detect": 0.10,
     "billsnow:draft":        0.0,
+    # S707: Bill's HOA screen. Its local calls are logged as hoa-leads:screen-local
+    # and its paid council as hoa-leads (aliased below). It fell back to the paid
+    # council on 8 nights from 11-24 to 12-03 and nothing alerted.
+    "hoa-leads":             0.0,
 }
+
+# Local calls logged under a different task name from the task's paid fallback.
+LOCAL_FIRST_ALIASES = {"hoa-leads:screen-local": "hoa-leads"}
 
 # Below this many calls in the window, a share is noise: 1 paid row out of 3 is
 # 33% and means nothing. The ZERO_LOCAL rule still applies at any sample size,
@@ -567,6 +574,7 @@ def fallback_verdict(rows, tasks=None, min_rows=FALLBACK_MIN_ROWS):
     counted separately, so the line still says they ran.
     """
     tasks = LOCAL_FIRST_TASKS if tasks is None else tasks
+    rows = [dict(r, task=LOCAL_FIRST_ALIASES.get(r.get("task"), r.get("task"))) for r in rows]
     probes = sum(1 for r in rows if r.get("task") in tasks and _is_probe(r))
     rows = [r for r in rows if not _is_probe(r)]
     seen, alarms = [], []
@@ -2275,6 +2283,16 @@ def _selftest_fallback(ck):
     _, n = verdict(rows("business-idea-gate:council", local=0, paid=58))
     ck("fallback: a council task is cloud BY DESIGN and is never flagged",
        n is False)
+    # S707: the 12-03 shape. The HOA screen's local calls and its paid council
+    # carry different task names; the renewal's local HOA probes do not count.
+    hoa_probe = [{"task": "hoa-leads:screen-local", "provider": "vllm",
+                  "session_id": "renewal-hoa"}] * 2
+    line, n = verdict(hoa_probe + rows("hoa-leads", paid=1, pp="kimi"))
+    ck("fallback: an HOA night screened only by the paid council ALERTS",
+       n is True and "hoa-leads: ALL 1 call(s) went PAID" in line)
+    line, n = verdict(hoa_probe + rows("hoa-leads:screen-local", local=2))
+    ck("fallback: an HOA night screened locally is quiet and counted as hoa-leads",
+       n is False and "hoa-leads 0/2 paid" in line)
     line, n = verdict(rows("halftime_routing", local=20, paid=0, lp="ollama"))
     ck("fallback: ollama counts as LOCAL, not paid",
        n is False and "0/20 paid" in line)
