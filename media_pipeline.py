@@ -151,32 +151,48 @@ def complete(system, text, task, attempts=3):
     # Schema/content mistakes are still caught downstream, not accepted here.
     # The raised error names what the final attempt saw.
     failure = RuntimeError('incomplete_or_wrong_media_model:not_attempted')
+    import model_attempt_tracking as tracking
+    request_id = tracking.request_id()
     output_limit = 2048
-    for attempt in range(1, max(1, attempts) + 1):
-        result = request('/v1/chat/completions', {'model': MODEL,
-            'messages': [{'role': 'system', 'content': system}, {'role': 'user', 'content': text}],
-            'temperature': 0, 'max_tokens': output_limit,
-            'chat_template_kwargs': {'enable_thinking': False}})
-        choice = result['choices'][0]
-        answer = choice['message'].get('content') or ''
-        import llm_budget
-        usage = result.get('usage', {})
-        llm_budget.record_call({}, 'vllm', result.get('model', '?'), len(system)+len(text),
-            len(answer), task=task, tier='local', app_dir=ROOT,
-            in_tok=usage.get('prompt_tokens'), out_tok=usage.get('completion_tokens'),
-            **llm_budget.response_metrics(result, result.get('_cowork_wall_seconds')))
-        if result.get('model') == MODEL and choice.get('finish_reason') == 'stop' and answer.strip():
-            return answer.strip()
-        failure = RuntimeError('incomplete_or_wrong_media_model:model=%s finish=%s answer_chars=%d'
-                               % (result.get('model'), choice.get('finish_reason'), len(answer)))
-        if choice.get('finish_reason') == 'length':
-            # Retrying a deterministic truncation with the same output limit
-            # repeats the failure. Grow only the output allowance, preserving
-            # the full input and a framing reserve within the context ceiling.
-            output_limit = min(output_limit * 2, MAX_OUTPUT_TOKENS, 32768 - input_tokens - 256)
-        if attempt < attempts:
-            time.sleep(10 * attempt)
-    raise failure
+    final_outcome = "error"
+    attempt = 0
+    try:
+        for attempt in range(1, max(1, attempts) + 1):
+            tracking.record(ROOT, request_id, "attempt_start", attempt, output_limit)
+            outcome, finish = "error", None
+            try:
+                result = request('/v1/chat/completions', {'model': MODEL,
+                    'messages': [{'role': 'system', 'content': system}, {'role': 'user', 'content': text}],
+                    'temperature': 0, 'max_tokens': output_limit,
+                    'chat_template_kwargs': {'enable_thinking': False}})
+                choice = result['choices'][0]
+                answer = choice['message'].get('content') or ''
+                import llm_budget
+                usage = result.get('usage', {})
+                llm_budget.record_call({}, 'vllm', result.get('model', '?'), len(system)+len(text),
+                    len(answer), task=task, tier='local', app_dir=ROOT,
+                    in_tok=usage.get('prompt_tokens'), out_tok=usage.get('completion_tokens'),
+                    **llm_budget.response_metrics(result, result.get('_cowork_wall_seconds')))
+                finish = choice.get('finish_reason')
+                outcome = 'rejected'
+                if result.get('model') == MODEL and choice.get('finish_reason') == 'stop' and answer.strip():
+                    outcome = final_outcome = "accepted"
+                    return answer.strip()
+            finally:
+                tracking.record(ROOT, request_id, "attempt_end", attempt, output_limit, outcome, finish)
+            failure = RuntimeError('incomplete_or_wrong_media_model:model=%s finish=%s answer_chars=%d'
+                                   % (result.get('model'), choice.get('finish_reason'), len(answer)))
+            if choice.get('finish_reason') == 'length':
+                # Retrying a deterministic truncation with the same output limit
+                # repeats the failure. Grow only the output allowance, preserving
+                # the full input and a framing reserve within the context ceiling.
+                output_limit = min(output_limit * 2, MAX_OUTPUT_TOKENS, 32768 - input_tokens - 256)
+            if attempt < attempts:
+                time.sleep(10 * attempt)
+        final_outcome = "exhausted"
+        raise failure
+    finally:
+        tracking.record(ROOT, request_id, "request_end", attempt, output_limit, final_outcome)
 
 
 def atomic_json(path, data):

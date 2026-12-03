@@ -163,12 +163,21 @@ def proposal_budget(provider: str) -> int:
     return 16384 if provider == "anthropic" else 8192
 
 
-def _ask(provider: str, question: str, creds: dict, max_tokens: int = 2500) -> str:
+def _ask(provider: str, question: str, creds: dict, max_tokens: int = 2500, *, status=None) -> str:
+    if status is not None:
+        status.clear()
+        status["state"] = "failed"
     try:
         # task= is the name routing already derives from the script; passing it
         # also tags llm_truncations.jsonl, which logged these as (untagged) (S624).
-        return llm_providers.call(provider, _SYSTEM, question, creds,
+        reply = llm_providers.call(provider, _SYSTEM, question, creds,
                                   max_tokens=max_tokens, task="opportunity_scout")
+        if status is not None:
+            reason = llm_providers.last_finish_reason()
+            status["state"] = ("incomplete" if reason == "length" else
+                               "empty" if not reply.strip() else
+                               "complete" if reason == "stop" else "unverified")
+        return reply
     except Exception as e:
         print(f"  [{provider}] failed: {type(e).__name__}: {e}")
         return ""
@@ -207,6 +216,18 @@ def fetch_rate_cards(keys=None) -> dict:
     return out
 
 
+def critique_notice(state):
+    if state == 'complete':
+        return ''
+    messages = {
+        'incomplete': 'Incomplete critique: the response reached its output limit. Do not treat this as a completed review.',
+        'empty': 'No critique text returned; review incomplete.',
+        'failed': 'Critique request failed; review incomplete.',
+        'unverified': 'Critique completion is unverified because a normal finish was not recorded.',
+    }
+    return '**' + messages.get(state, messages['unverified']) + '**\n\n'
+
+
 def cross_examine(pairs: list, creds: dict) -> list:
     """Provider B attacks provider A's idea. Round-robin so nothing marks its
     own homework -- the disagreement is the output, not a merged consensus."""
@@ -223,10 +244,11 @@ def cross_examine(pairs: list, creds: dict) -> list:
             "sound, say so plainly and name the ONE thing that must be true.\n\n"
             f"--- PROPOSAL ---\n{answer[:6000]}"
         )
-        verdict = _ask(critic, prompt, creds, max_tokens=1200)
+        status = {}
+        verdict = _ask(critic, prompt, creds, max_tokens=1200, status=status)
         results.append({"angle": angle["key"], "author": provider,
                         "critic": critic, "proposal": answer,
-                        "critique": verdict})
+                        "critique": verdict, "critique_status": status["state"]})
         print(f"  {critic} cross-examined {provider} on '{angle['key']}'")
     return results
 
@@ -289,6 +311,7 @@ def run(dry_run: bool = False, n_angles: int = None) -> dict:
             f.write(f"\n---\n\n## {r['angle']}  ·  {r['author']}\n\n")
             f.write(r["proposal"] + "\n\n")
             f.write(f"### Cross-examined by {r['critic']}\n\n")
+            f.write(critique_notice(r.get("critique_status", "unverified")))
             f.write((r["critique"] or "(no critique returned)") + "\n")
 
     print(f"\nreport: {path}")
