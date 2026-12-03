@@ -91,9 +91,9 @@ _PLACE_RX = re.compile(
 
 # S707, 2026-12-03 (Buddy: "fix the person-named records in the HOA refresh").
 # _PERSON_RX needs an initial, an "&" or a trust word, so plain "SURNAME GIVEN
-# [MIDDLE]" owners survived the S75 prune: 38 of them ("Hoag Walter", "Rhoads
-# Kathleen Ann", "Bui Tam Nguyen Hoang") sat in the CRM until 12-03, and the
-# daily refresh researched them. A bare two-word name is no evidence of a
+# [MIDDLE]" owners survived the S75 prune: 38 of them, two to five plain
+# words, some hyphenated, sat in the CRM until 12-03, and the daily refresh
+# researched them. A bare two-word name is no evidence of a
 # person in general -- most CRM records named that way are subdivisions
 # ("Hunters Ridge") -- so this widens ONLY for the county OWNER pulls. Those
 # admitted an owner because its name contained the letters HOA, so an owner
@@ -239,19 +239,19 @@ def selftest() -> bool:
                   "Limestone Hills H-2"):
             checks.append((f"association kept :: {n[:30]}", not looks_like_a_person(n)))
 
-        # S707: plain SURNAME GIVEN owners from the county owner pulls. These
-        # shapes are the real ones the 12-03 CRM scan found (names changed).
+        # S707: plain SURNAME GIVEN owners from the county owner pulls. Same
+        # shapes as the ones the 12-03 CRM scan found; the names are made up.
         own = "sussex_county_gis"
-        for n in ("Hoag Walter", "Hoagland Joanne", "Rhoads Kathleen Ann",
-                  "Bui Tam Nguyen Hoang", "Montiel-Ochoa Eleanor",
-                  "Emma-Rhoads Georgeanne Teresa"):
+        for n in ("Hoagby Wendell", "Hoaglen Joan", "Rhoadsmith Kara Ann",
+                  "Bao Lam Tri Hoang", "Ochoa-Marsh Elena",
+                  "Ella-Rhoadsmith Gina Tess"):
             checks.append((f"owner-pull individual rejected :: {n}",
                            looks_like_a_person(n, own)))
         for n, src in (("Ocean Shoals LLC", own), ("Shoals INC The", own),
                        ("Community Hoap LLC", own), ("Bayside HOA", own),
                        ("Beachside community, Ocean View (Capano)", own),
-                       ("Hunters Ridge", None), ("Hoag Walter", None),
-                       ("Hoag Walter", "nccde_parcel_subdiv"),
+                       ("Hunters Ridge", None), ("Hoagby Wendell", None),
+                       ("Hoagby Wendell", "nccde_parcel_subdiv"),
                        ("Edenridge I", "nccde_association_directory"),
                        ("Shoalwater", own)):
             checks.append((f"not selected :: {n[:30]} ({src})",
