@@ -128,6 +128,29 @@ class ShoreChecks(unittest.TestCase):
         rent={'url':'https://example.com/rent','text':'Synthetic weekly rent $2,500 in season.'}
         self.assertEqual(S.unverified_amounts('Wildwood $300,000 asking; rent $2,500; budget under $500,000; $412,000 elsewhere.',[SOURCE,rent],[ROW],None),['$412,000'])
 
+    def test_unchecked_property_narratives_never_reach_digest_models(self):
+        # Dec 1: price redaction left unchecked property identities/statuses in
+        # the packet. The writer repeated them; its revision failed review.
+        coverage=[{'url':SOURCE['url'],'coverage':'9 Unchecked Avenue is an active sheriff lead.'}]
+        prior='Old digest: 8 Historical Lane is distressed.'
+        sent=[]
+        def call(action,prompt):
+            sent.append(prompt)
+            return ('# Jersey Shore Deal Digest — 2026-12-01\nNo qualified property; prior comparison unverified.'
+                    if len(sent)==1 else '{"approved":true,"problems":[]}')
+        with tempfile.TemporaryDirectory() as td,patch.object(S,'STATE',Path(td)),patch.object(S.media,'call',side_effect=call):
+            (Path(td)/'legacy-tax-lien-notes.md').write_text('7 Legacy Road has an old lien lead.')
+            S.render([SOURCE],[],['Synthetic source unavailable'],coverage,prior,[],'2026-12-01')
+            for prompt in sent:
+                for unchecked in ('9 Unchecked Avenue','8 Historical Lane','7 Legacy Road'):
+                    self.assertNotIn(unchecked,prompt)
+                self.assertIn('Synthetic source unavailable',prompt)
+                self.assertIn('"accepted_candidates": 0',prompt)
+                self.assertIn('"prior_reports_available": true',prompt)
+            saved=Path(td)/'2026-12-01.render-input.json'
+            self.assertEqual(saved.stat().st_mode&0o777,0o600)
+            self.assertEqual(json.loads(saved.read_text())['coverage'],coverage)
+
     def test_short_tax_quote_withholds_that_notice_not_all(self):
         # S702: 11-30 had 6 notices, 2 with quotes under 30 characters, and the
         # whole step raised tax_notice_evidence, so no notice ever reached the digest.
