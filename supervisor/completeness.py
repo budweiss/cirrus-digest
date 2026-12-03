@@ -36,8 +36,9 @@ adding the missing *signal*, not a second escalation mechanism.
 ONE ZERO IS NOT A FAILURE. A research job legitimately has quiet days; alerting
 on every one trains Buddy to ignore the alert, which is the same outcome as no
 alert. So each rule carries a consecutive-zero threshold, and state persists
-across ticks. The threshold is the whole point: `hoaleads` producing nothing for
-three straight days is not a quiet week, it is a broken source.
+across ticks. The threshold is the whole point, and it comes from how often the
+job really produces: the S707 measurement set `hoaleads` at two weeks, because
+since S537 a quiet week is ordinary there.
 
 ADDING A JOB: put it in RULES. A job with no rule is NOT silently ignored —
 `unmonitored_jobs()` reports it, so the gap is visible rather than assumed.
@@ -167,15 +168,33 @@ RULES = {
         # The one genuinely broken case, and the job already says it in these
         # words. Caught on the FIRST run, not after three -- a directory that
         # stopped answering is wrong immediately.
-        fail_phrases=("directory failed",),
-        max_zero_runs=3,
-        why="Bill's HOA deep dive produced nothing for three runs. Read the "
-            "note's own numbers FIRST: `directory N rows` means the county "
-            "source answered, and `swept N fresh of N candidates` means "
-            "discovery ran. If those are healthy the council simply kept "
-            "nothing, which is normal on most nights — it keeps 0-2 of ~57. "
-            "Only `DIRECTORY FAILED` means the source is the problem, and that "
-            "fires on its own without waiting for this threshold.",
+        # S707: "of 0 candidates" joins it. Web plus X search return ~120
+        # candidates every night (60-130 over 64 runs, 10-01..12-03, never
+        # 0), so zero means search itself went blind, and that is wrong on the
+        # first run too. It also pays for the longer threshold below.
+        fail_phrases=("directory failed", "of 0 candidates"),
+        # S707, 2026-12-03 (Buddy: "go ahead and fix the Skywarden hoaleads
+        # rule"). Was 3, set against October, when the same ~54 articles came
+        # back daily and were re-kept as `updated`. S537 (10-29) rests an
+        # article for 60 days after 3 rejections, so the screen now sees ~10-20
+        # fresh articles a night and keeps a few percent. Measured 11-17..12-03:
+        # 13 of 17 runs zero, streaks of 7 (11-17..11-23), 2 and 4+. At that
+        # rate a 3-run rule fires most weeks on a working job (it did:
+        # tw-9e12c1c7ae, docs/evaluations/s707-hoaleads-zero-keeps/). 14 runs
+        # should false-alarm about twice a year at the current rate.
+        max_zero_runs=14,
+        why="Bill's HOA deep dive produced nothing (0 new, 0 updated, 0 "
+            "found_new_info) for two weeks of runs. Week-long zero streaks are "
+            "normal since S537: ~100 of the ~120 nightly search results rest "
+            "after earlier rejections, the screen sees ~10-20 fresh articles "
+            "and keeps a few percent, and the refresh finds new info about one "
+            "night in five. Read the note's own numbers FIRST: `swept N fresh "
+            "of M candidates` should show M near 120 (far lower means a search "
+            "source stopped answering) and `directory N rows` means the county "
+            "source answered. Then check the journal for `local screening "
+            "unavailable` or a failed council fallback every night: a screen "
+            "that fails nightly keeps nothing. `DIRECTORY FAILED` and `of 0 "
+            "candidates` fire on their own without waiting for this threshold.",
         # The sweep evidence added this session. Counting it would make
         # "0 kept of 58 swept" read as productive and delete the rule.
         evidence=("refreshed", "fresh", "candidate", "candidates", "kept", "directory"),
@@ -229,8 +248,9 @@ RULES = {
     # problem, which completeness skips. So a zero that reaches this rule is the
     # nastier kind: the collectors ran WITHOUT error and returned nothing —
     # an API version change or a silently-rejected query answering 200-with-
-    # empty-results rather than failing. hoaleads gets 3 runs because it samples
-    # only 5 properties a day on rotation, so a real zero is plausible there.
+    # empty-results rather than failing. hoaleads gets 14 runs (S707) because
+    # it screens ~10-20 fresh articles and refreshes 5 properties a day, so a
+    # real zero is the usual night there.
     # Four databases returning empty on the same day is not plausible twice.
     #
     # This is the 2026-08-18 shape aimed at the job most exposed to it: a pure
@@ -1033,6 +1053,25 @@ def check(status=None, state=None, now=None):
 
 # ── selftest ────────────────────────────────────────────────────────────────
 def selftest() -> bool:
+    """S707: run the checks against a throwaway state file.
+
+    check() saves its state to STATE_PATH, and the selftest drives check() with
+    fixture state. Before this, `completeness.py --selftest` overwrote the live
+    completeness-state.json with that fixture state wherever it ran, resetting
+    every job's zero-run streak (T32: tests never touch live files).
+    """
+    global STATE_PATH
+    import tempfile
+    real = STATE_PATH
+    with tempfile.TemporaryDirectory() as tmp:
+        STATE_PATH = Path(tmp) / "completeness-state.json"
+        try:
+            return _selftest()
+        finally:
+            STATE_PATH = real
+
+
+def _selftest() -> bool:
     import time as _t
     checks = []
 
@@ -1061,11 +1100,16 @@ def selftest() -> bool:
     r1 = check(st, {})
     ck("one zero day does NOT alert", r1["ok"] is True)
 
-    # Same job, three consecutive distinct runs -> must fire.
+    # Same job, consecutive distinct runs. S707: the threshold is two weeks,
+    # pinned as NUMBERS so a later edit has to come here and state its case.
+    # The measured 11-17..11-23 streak of 7 on a working job must stay quiet.
     state = {}
-    for epoch in (_NOW_E + 1, _NOW_E + 2, _NOW_E + 3):
-        r = check({"hoaleads": {"ok": True, "epoch": epoch, "note": real}}, state)
-    ck("three zero runs DO alert", r["ok"] is False)
+    for i in range(13):
+        r = check({"hoaleads": {"ok": True, "epoch": _NOW_E + 1 + i, "note": real}}, state)
+    ck("thirteen zero runs do NOT alert (week-long streaks are normal since S537)",
+       r["ok"] is True and state["hoaleads"]["zero_runs"] == 13)
+    r = check({"hoaleads": {"ok": True, "epoch": _NOW_E + 14, "note": real}}, state)
+    ck("fourteen zero runs DO alert", r["ok"] is False)
     ck("alert names the job", any(s["job"] == "hoaleads" for s in r["stalled"]))
     # S150. This used to assert "kentcountyde.gov" was in the why -- pinning
     # guidance that pointed the reader at the county source. Eight consecutive
@@ -1593,6 +1637,17 @@ def selftest() -> bool:
        _hl.productivity(_hl_quiet) == (0, True))
     ck("a failed county directory is BLIND on the FIRST run, not after three",
        _hl.productivity(_hl_broke)[0] < 0)
+    # S707: search returning nothing at all is blind on the first run too. The
+    # note shape is the real one off the 12-03 journal with the counts zeroed.
+    _hl_1203 = ("0 new, 0 updated, 5 refreshed, 0 found_new_info, "
+                "swept 21 fresh of 128 candidates, council kept 0, directory 224 rows")
+    ck("a real 12-03 night (21 fresh of 128) is an ordinary zero, not blind",
+       _hl.productivity(_hl_1203) == (0, True))
+    ck("search returning 0 candidates is BLIND on the first run",
+       _hl.productivity(_hl_1203.replace("swept 21 fresh of 128", "swept 0 fresh of 0"))[0] < 0)
+    for _n in ("10", "100", "120", "130"):
+        ck(f"'of {_n} candidates' is not mistaken for 'of 0 candidates'",
+           _hl.productivity(_hl_1203.replace("of 128", f"of {_n}")) == (0, True))
     ck("a newly discovered entity counts",
        _hl.productivity(_hl_real.replace("0 new", "2 new"))[0] >= 2)
     # The halftimecatalogue trap: evidence must not become production, or the
