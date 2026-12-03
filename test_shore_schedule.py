@@ -198,6 +198,24 @@ class ShoreChecks(unittest.TestCase):
         self.assertIn(tax['url'],sent[0]);self.assertNotIn(sheriff['url'],sent[0])
         self.assertIn('sheriff or mortgage foreclosure sales presented as tax-lien sales',sent[1])
 
+    def test_tax_review_does_not_treat_rejected_source_material_as_candidate_claims(self):
+        source={'url':'https://example.com/archive','text':
+                'Archived tax sale November 10, 2025. Sheriff foreclosure listings in an out-of-scope town.'}
+        replies=[json.dumps({'notices':[]}),'{"approved":true,"problems":[]}']
+        with patch.object(S.media,'call',side_effect=replies) as call:
+            result=S.tax_notices([source],as_of='2026-12-03')
+        review=call.call_args.kwargs['prompt']
+        self.assertIn('sources are reference evidence, not candidate observations',review)
+        self.assertIn('empty notices list is a valid abstention',review)
+        candidate=json.loads(review[review.index('\n{"sources"')+1:])['candidate']
+        self.assertEqual(candidate['notices'],[])
+        self.assertNotIn('foreclosure',json.dumps(candidate))
+        self.assertEqual(result['review_status'],'passed')
+        # Scoped instructions still require an actual independent approval.
+        with patch.object(S.media,'call',side_effect=[replies[0],'{"approved":false,"problems":["Unsupported claim"]}']):
+            with self.assertRaisesRegex(ValueError,'tax_notice_review_failed'):
+                S.tax_notices([source],as_of='2026-12-03')
+
     def test_tax_date_gate_rejects_past_missing_and_ambiguous_dates_despite_model_approval(self):
         phrases=['November 10, 2026','December 10 with no confirmed year',
                  'December 10, 2026 with redemption deadline December 20, 2026',

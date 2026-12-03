@@ -278,7 +278,12 @@ def tax_notices(sources,as_of=None,trace=None):
     data={'notices':kept,'coverage':'Checked %d offered source excerpts, capped at 6000 characters each. '
           'This is not a complete tax-lien search or a lien-free conclusion.'%len(evidence)}
     def approved(rows):
-        try:check=ask(dated_rules+'\nReview these tax-sale observations. Reject wrong towns, past notices called upcoming, '
+        try:check=ask(dated_rules+'\nReview these tax-sale observations. '
+            'Review only candidate.notices as assertions. The sources are reference evidence, not candidate observations. '
+            'Past sales, out-of-scope towns and sheriff sales may appear in sources; their exclusion from candidate.notices is correct, not a rejection reason. '
+            'An empty notices list is a valid abstention and makes no claim that the sources are empty or properties are lien-free. '
+            'Do not require a notice to be included. Judge only claims actually made in candidate. '
+            'Reject wrong towns, past notices called upcoming, '
             'sheriff or mortgage foreclosure sales presented as tax-lien sales, '
             'unsupported liens, tax certificates called home ownership, or general legal conclusions. '
             'Return JSON {"approved":true,"problems":[]} or false.\n'+json.dumps({'sources':evidence,'candidate':dict(data,notices=rows)}))
