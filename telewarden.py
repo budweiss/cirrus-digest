@@ -892,9 +892,17 @@ def weekly_text(since, now):
                   "regressed": "came back, fixer on it"}
     if fixed:
         out.append(f"\nCorrected ({len(fixed)}):")
+        # S707: one fix can close many cases with the same note (10 renewal cases
+        # on 12-03); a bulk closure is said once with a count. A few cases that
+        # share a short note ("patched") may be unrelated, so they keep a line each.
+        groups = {}
         for c, h in fixed:
-            out.append(f"- {_clip(c['title'], 80)}: {_clip(h.get('note', ''), 160)}"
-                       f" ({state_word.get(c['status'], c['status'])})")
+            groups.setdefault(h.get("note", ""), []).append(c)
+        for note, cs in groups.items():
+            for c in (cs[:1] if len(cs) > 3 else cs):
+                also = f" and {len(cs) - 1} similar" if len(cs) > 3 else ""
+                out.append(f"- {_clip(c['title'], 80)}{also}: {_clip(note, 160)}"
+                           f" ({state_word.get(c['status'], c['status'])})")
     if changes:
         out.append(f"\nImproved ({len(changes)}):")
         out += [f"- {e['text'][:200]}" for e in changes]
@@ -1581,6 +1589,17 @@ def selftest():
                                                                "note": QUIET_NOTE}])
                                      for i in range(RECAP_MAX + 5)})
                 wt = weekly_text(T, T + 120)
+                fx = {f"tw-f{i}": dict(base_c, id=f"tw-f{i}", job="x", title=f"renewal {i}", sample="",
+                                      status="fixed", history=[{"t": T + 60, "status": "fixed",
+                                                                "note": "renewed on both hosts"}])
+                      for i in range(4)}
+                fx["tw-g"] = dict(fx["tw-f0"], id="tw-g", title="other",
+                                  history=[{"t": T + 60, "status": "fixed", "note": "different fix"}])
+                _save("cases.json", fx)
+                ft = weekly_text(T, T + 120)
+                check("S707: a bulk closure with one note is said once, with a count",
+                      "Corrected (5):" in ft and ft.count("renewed on both hosts") == 1
+                      and " and 3 similar: renewed on both hosts" in ft and "different fix" in ft)
                 check("S707: the recap names the newest closed cases and counts the rest",
                       f"({RECAP_MAX + 5}):" in wt
                       and "- and 5 more" in wt and f"q{RECAP_MAX + 4}" in wt and "- q0\n" not in wt)
