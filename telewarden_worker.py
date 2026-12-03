@@ -150,11 +150,9 @@ WORKER_NOTE = 'CIRRUS repair worker'
 def session_hold(case):
     """True while a session's explanation stands: explained by a session (not the
     watcher or this worker) and not recurred since. S623: 'next run is Tuesday'
-    would otherwise be retried and sent to Buddy as needs-buddy."""
-    last = (case.get('history') or [{}])[-1]
-    note = last.get('note', '')
-    return (case['status'] == 'explained' and note != 'first seen'
-            and not note.startswith(WORKER_NOTE) and case.get('last', 0) <= last.get('t', 0))
+    would otherwise be retried and sent to Buddy as needs-buddy. S707: the morning
+    brief uses the same test, so it lives in telewarden."""
+    return tw.session_held(case)
 
 
 def queue(cases):

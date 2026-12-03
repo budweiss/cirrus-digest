@@ -692,7 +692,7 @@ def client_waits(cases, traces, now, notices):
 
 def retire_quiet(cases, now):
     """S707: a case waiting for a session closes the same way. None ever left: the
-    12-03 brief listed 101, 75 of them quiet for 3 to 19 days (the 11-26 DNS outage,
+    12-03 brief listed 101, 75 of them quiet for 3 to 13 days (the 11-26 DNS outage,
     one-off Skywarden sentences), so the live ones could not be seen."""
     for c in cases.values():
         waiting = waiting_for_session(c)
@@ -1025,10 +1025,14 @@ def brief_lines(now=None):
         att.append(f"Telewarden: {len(needs)} decision(s) need you")
     busy = [c for c in vals if c["status"] in OPEN + ("fixing",)]
     waiting = sorted((c for c in busy if waiting_for_session(c)), key=lambda c: -c["last"])
-    busy = [c for c in busy if not waiting_for_session(c)]
+    held = sorted((c for c in busy if session_held(c)), key=lambda c: -c["last"])
+    busy = [c for c in busy if not waiting_for_session(c) and not session_held(c)]
     if waiting:
         lines.append(f"• Waiting for a session ({len(waiting)}), outside the fixer's scope; no message "
                      f"unless one is still happening after {WAIT_H // 24} days: {names(waiting)}")
+    if held:
+        lines.append(f"• Explained by a session, set aside until it happens again ({len(held)}): "
+                     f"{names(held)}")
     stuck = sorted((c for c in busy if now - _created(c) > STUCK_H * 3600), key=_created)
     if stuck:
         lines.append(f"• ⚠️ {len(stuck)} case(s) open over {STUCK_H // 24} days, so the fixer "
@@ -1066,6 +1070,16 @@ def brief_lines(now=None):
     except (OSError, ValueError, KeyError, TypeError):
         pass
     return lines, att
+
+
+def session_held(c):
+    """Explained by a session (not the watcher or the repair worker) and not seen
+    since. The repair worker leaves these alone (S623), so they are not stuck: the
+    12-03 brief listed four of its five 'fixer may be stuck' cases this way (S707)."""
+    last = (c.get("history") or [{}])[-1]
+    note = last.get("note", "")
+    return (c["status"] == "explained" and note != "first seen"
+            and not note.startswith("CIRRUS repair worker") and c.get("last", 0) <= last.get("t", 0))
 
 
 def waiting_for_session(c):
@@ -1338,6 +1352,15 @@ def selftest():
                   and not any("may be stuck" in l for l in lines)
                   and not any("3 days" in a or "need you" in a for a in att)
                   and "Sell 10 shares" not in "\n".join(lines))
+            for c in parked.values():          # S707: a session's note, not the worker's
+                if c["status"] == "explained":
+                    c["history"][-1]["note"] = "S674: fix in; proof is Friday's run"
+            _save("cases.json", parked)
+            lines, att = brief_lines(now=T + 80 * 3600)
+            check("S707: cases a session explained are listed as set aside, not called stuck",
+                  any(l.startswith("• Explained by a session, set aside") for l in lines)
+                  and not any("may be stuck" in l for l in lines)
+                  and not any("3 days" in a for a in att))
             _save("cases.json", saved)
             offs = [json.loads(l) for l in (Path(td) / "events.jsonl").read_text().splitlines()
                     if '"off"' in l]
