@@ -218,6 +218,24 @@ def record_coverage(candidates,report,date,history):
     return history
 
 
+def current_tax_quote(quote,as_of):
+    """A bounded notice needs one unambiguous full date, not a guessed year.
+
+    The model review still verifies that this date belongs to the tax sale.
+    Its approval cannot override a mechanically past or ambiguous quote date.
+    """
+    dates=set()
+    matches=re.findall(r'\b(20\d{2})-(\d{1,2})-(\d{1,2})\b',quote)
+    matches += [(y,m,d) for m,d,y in re.findall(r'\b(\d{1,2})/(\d{1,2})/(20\d{2})\b',quote)]
+    months=('jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec')
+    named=r'\b(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?\s+(\d{1,2})(?:st|nd|rd|th)?[,]?\s+(20\d{2})\b'
+    matches += [(y,str(months.index(m[:3].lower())+1),d) for m,d,y in re.findall(named,quote,re.I)]
+    try:
+        for y,m,d in matches:dates.add(datetime(int(y),int(m),int(d)).date().isoformat())
+    except ValueError:return False
+    return len(dates)==1 and next(iter(dates))>=as_of
+
+
 def tax_notices(sources,as_of=None,trace=None):
     as_of=as_of or datetime.now(NY).date().isoformat()
     if datetime.strptime(as_of,"%Y-%m-%d").date().isoformat()!=as_of:raise ValueError("tax_notice_date")
@@ -230,6 +248,8 @@ def tax_notices(sources,as_of=None,trace=None):
                           'review_status':'no_sources','checked_sources':0}
     evidence=[dict(s,text=s['text'][:6000]) for s in packet[:6]]
     prompt=dated_rules+'\nExtract only current municipal tax-lien sale notices and explicit property-specific tax liens. '
+    prompt+='The exact quote must itself identify an in-scope municipality, a tax sale, and one unambiguous full sale date including year. '
+    prompt+='If these cannot be quoted together in 30-900 contiguous characters, omit the notice. '
     prompt+='Tax certificates are not ownership of a house. Never infer an absence of liens. '
     prompt+='Use only offered source text for verification. No general legal, deposit or redemption claims. Return ONLY JSON (no preamble or markdown fences) {"notices":[{"url":"offered source URL",'
     prompt+='"quote":"exact contiguous excerpt of 30-900 characters", "summary":"town, source-supported sale date or lien, and verification gaps; at most 60 words"}],'
@@ -247,8 +267,16 @@ def tax_notices(sources,as_of=None,trace=None):
     def verified(row):
         if not isinstance(row,dict) or not isinstance(row.get('url'),str):return False
         q=row.get('quote');s=offered.get(row['url'])
-        return bool(s) and isinstance(q,str) and 30<=len(q)<=900 and q in s['text'] and isinstance(row.get('summary'),str)
+        return (bool(s) and isinstance(q,str) and 30<=len(q)<=900 and q in s['text']
+                and isinstance(row.get('summary'),str)
+                and re.search(r'tax.{0,12}sale|sale of (?:tax|municipal) liens?',q,re.I) is not None
+                and current_tax_quote(q,as_of)
+                and any(re.search(r'\b'+re.escape(town)+r'\b',q,re.I) for town in GOOD+MAINLAND+BORDER))
     kept=[row for row in notices if verified(row)]
+    # Extraction coverage is not evidence. It must not survive rejected notices
+    # or introduce unsupported amounts/claims into the reviewer or digest.
+    data={'notices':kept,'coverage':'Checked %d offered source excerpts, capped at 6000 characters each. '
+          'This is not a complete tax-lien search or a lien-free conclusion.'%len(evidence)}
     def approved(rows):
         try:check=ask(dated_rules+'\nReview these tax-sale observations. Reject wrong towns, past notices called upcoming, '
             'sheriff or mortgage foreclosure sales presented as tax-lien sales, '

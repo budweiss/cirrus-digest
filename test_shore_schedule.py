@@ -198,6 +198,36 @@ class ShoreChecks(unittest.TestCase):
         self.assertIn(tax['url'],sent[0]);self.assertNotIn(sheriff['url'],sent[0])
         self.assertIn('sheriff or mortgage foreclosure sales presented as tax-lien sales',sent[1])
 
+    def test_tax_date_gate_rejects_past_missing_and_ambiguous_dates_despite_model_approval(self):
+        phrases=['November 10, 2026','December 10 with no confirmed year',
+                 'December 10, 2026 with redemption deadline December 20, 2026',
+                 'December 10, 2026']
+        lines=['Wildwood municipal tax sale scheduled '+phrase+' at borough hall.' for phrase in phrases]
+        source={'url':'https://example.com/tax','text':' '.join(lines)}
+        notices=[{'url':source['url'],'quote':q,'summary':'Synthetic sale.'} for q in lines]
+        with patch.object(S.media,'call',side_effect=[json.dumps({'notices':notices}),'{"approved":true,"problems":[]}']):
+            result=S.tax_notices([source],as_of='2026-12-03')
+        self.assertEqual(result['notices'],[notices[-1]])
+        self.assertEqual(result['withheld'],3)
+        for q in ('2026-12-10','12/10/2026','Dec. 10th, 2026'):
+            self.assertTrue(S.current_tax_quote(q,'2026-12-03'))
+        self.assertFalse(S.current_tax_quote('February 30, 2026','2026-12-03'))
+        self.assertFalse(S.current_tax_quote('11/10/2026','2026-12-03'))
+
+    def test_tax_quote_must_establish_notice_and_unchecked_coverage_is_dropped(self):
+        text='Wildwood and North Wildwood property market information with no sale notice in this excerpt.'
+        genuine='Borough of Wildwood municipal tax sale scheduled December 10, 2026 at borough hall.'
+        source={'url':'https://example.com/tax','text':text+' '+genuine}
+        notices=[{'url':source['url'],'quote':q,'summary':'Wildwood sale December 10, 2026.'} for q in (text,genuine)]
+        replies=[json.dumps({'notices':notices,'coverage':'Unsupported tax amount $123,456 and a fabricated sale.'}),
+                 '{"approved":true,"problems":[]}']
+        with patch.object(S.media,'call',side_effect=replies) as call:
+            result=S.tax_notices([source],as_of='2026-12-01')
+        self.assertEqual(result['notices'],[notices[1]]);self.assertEqual(result['withheld'],1)
+        self.assertNotIn('123,456',call.call_args.kwargs['prompt'])
+        self.assertNotIn('fabricated sale',json.dumps(result))
+        self.assertEqual(result['review_status'],'passed')
+
     def test_tax_review_uses_explicit_date_and_distinguishes_no_sources(self):
         source={'url':'https://example.com/tax','text':
                 'Wildwood municipal tax sale will be held December 10, 2026 at borough hall.'}
