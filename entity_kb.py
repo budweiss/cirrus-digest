@@ -387,7 +387,9 @@ def search_entities(project: str, query_text: str, db_path: str = None,
     X" style lookups where the caller names the entity close to verbatim.
     Returns entities ranked best-match-first."""
     q = _normalize(query_text)
-    q_words = {w for w in q.split() if len(w) > 3}
+    q_seq = [w for w in q.split() if len(w) > 3]
+    q_words = set(q_seq)
+    q_pairs = set(zip(q_seq, q_seq[1:]))
     scored = []
     for e in list_entities(project, db_path=db_path):
         name_norm = _normalize(e["name"])
@@ -398,8 +400,15 @@ def search_entities(project: str, query_text: str, db_path: str = None,
         if slug_norm and slug_norm in q:
             scored.append((100 + len(slug_norm), e))
             continue
-        overlap = q_words & set(name_norm.split())
-        if len(overlap) >= 2:
+        # S707. Two shared words must also sit NEXT TO each other, in the name
+        # and in the question (short words skipped on both sides, so "Greens
+        # at Wyoming" still finds "The Greens at Wyoming"). Scattered words are
+        # not a name: on 11-23 Bill's email mentioned "Michael Crichton" and
+        # was signed "William", and that matched the private owner record
+        # "Rhoads Michael William" as the one thing he asked about.
+        n_seq = [w for w in name_norm.split() if len(w) > 3]
+        overlap = q_words & set(n_seq)
+        if len(overlap) >= 2 and q_pairs & set(zip(n_seq, n_seq[1:])):
             scored.append((len(overlap), e))
     scored.sort(key=lambda t: -t[0])
     return [e for _, e in scored[:limit]]
@@ -503,6 +512,21 @@ def selftest() -> bool:
         no_hits = search_entities(project, "what's the weather like today", db_path=path)
         checks.append(("PASS", "search_entities returns nothing for an unrelated question",
                         len(no_hits) == 0))
+        # S707: two name words scattered through an email are not a name.
+        # Shape of the real 11-23 case, with a made-up owner name.
+        upsert_entity(project, "owner-x", "Hoagby Michael William", db_path=path)
+        upsert_entity(project, "greens", "The Greens at Wyoming (Camden-Wyoming, DE)",
+                      db_path=path)
+        email = ("Write a book using idea 5. It should be the length of a Michael "
+                 "Crichton novel. Send me a copy as an attachment.\n\nWilliam")
+        checks.append(("PASS", "scattered name words (Michael ... William) do not match",
+                        search_entities(project, email, db_path=path) == []))
+        checks.append(("PASS", "adjacent name words still match",
+                        [h["slug"] for h in search_entities(
+                            project, "any news on Michael William?", db_path=path)] == ["owner-x"]))
+        checks.append(("PASS", "short words are skipped: 'Greens at Wyoming' still matches",
+                        [h["slug"] for h in search_entities(
+                            project, "what's new at Greens at Wyoming?", db_path=path)] == ["greens"]))
 
         recap = recap_text(project, "acme-hoa", db_path=path)
         checks.append(("PASS", "recap_text includes name, state, and signal history",
