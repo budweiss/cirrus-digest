@@ -124,6 +124,26 @@ class MonthlyTests(unittest.TestCase):
             self.assertNotIn('private.example', output.getvalue() + error)
             send.assert_not_called()
 
+    def test_cloud_price_marked_unverified_gets_the_standing_notice(self):
+        # S707: 12-01 and 12-03 cloud drafts said "unverified" but not "before purchase".
+        priced = ENTRY.replace('Continue waiting', 'Example box $1,999 (unverified). Continue waiting')
+        complete = ENTRY.replace('Continue waiting', 'Example box $1,999 (verify before purchase). Continue waiting')
+        with self.assertRaisesRegex(ValueError, '^price_verification_caveat$'):
+            S.validate_entry(priced, [])
+        for draft, notice in ((priced, True), (complete, False), (ENTRY, False)):
+            with self.fixture(), \
+                 patch.object(S, 'gather_web', return_value=('', [])), \
+                 patch.object(S, 'learned_block', return_value=('', [])), \
+                 patch.object(S, 'local_entry', side_effect=ValueError('local_evidence_review_failed')), \
+                 patch.object(llm_providers, 'escalate', return_value=('anthropic', draft)), \
+                 contextlib.redirect_stdout(io.StringIO()):
+                entry, _, error = S.synthesize()
+            self.assertIsNone(error)
+            lines = entry.splitlines()
+            self.assertEqual(lines[-1], 'Recommendation: unchanged.')
+            self.assertEqual(lines[-2] == 'Prices: verify before purchase.', notice)
+            self.assertEqual(entry.count('Prices: verify before purchase.'), int(notice))
+
     def test_model_failure_does_not_masquerade_as_validation_or_leak_text(self):
         with self.fixture() as (_, send), \
              patch.object(S, 'gather_web', return_value=('', [])), \

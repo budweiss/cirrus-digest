@@ -261,11 +261,15 @@ def validate_entry(text, urls):
         raise ValueError('recommendation_line')
     if not cited <= set(urls):
         raise ValueError('unoffered_source')
-    if re.search(r'\$\s?\d', text) and not (
-            re.search(r'unverified|verif\w*|re-?check\w*|confirm\w*', text, re.I) and
-            re.search(r'before (any )?purchase', text, re.I)):
+    if price_caveat_missing(text):
         raise ValueError('price_verification_caveat')
     return text.strip()
+
+
+def price_caveat_missing(text):
+    return bool(re.search(r'\$\s?\d', text)) and not (
+        re.search(r'unverified|verif\w*|re-?check\w*|confirm\w*', text, re.I) and
+        re.search(r'before (any )?purchase', text, re.I))
 
 
 def failure_reason(error):
@@ -349,6 +353,13 @@ def synthesize():
         provider, text = L.escalate(SYSTEM, prompt, creds, max_tokens=4000, task='stratus:monthly')
     except Exception as e:
         return None, urls, 'Model call failed: ' + failure_reason(e)
+    # S707: the 12-01 and 12-03 cloud drafts marked each price "unverified" but
+    # never said "before purchase". Add local_entry's standing notice, only when
+    # the caveat is incomplete; the unchanged validator still runs.
+    if price_caveat_missing(text):
+        lines = text.rstrip().splitlines()
+        lines.insert(max(0, len(lines) - 1), 'Prices: verify before purchase.')
+        text = '\n'.join(lines)
     try:
         text = validate_entry(text, urls)
     except ValueError as error:
