@@ -154,6 +154,26 @@ def learned_block(path=LEARNED, today=None, days=LEARN_DAYS, cap=LEARN_MAX):
     return "\n".join(lines), sorted({r["url"][:200] for r in kept})
 
 
+URL_RE = r'https?://[^\s)\]>"\'`,]+'   # the citation pattern validate_entry checks
+
+
+def link_host(url):
+    try:
+        return urlsplit(url).hostname or 'link'
+    except ValueError:
+        return 'link'
+
+
+def without_links(text):
+    """S707: the 12-01 run cited www.apple.com/mac-studio/specs/ from the Hardware
+    Watch background and validate_entry refused it as unoffered_source. Background
+    documents were not read this run, so their link targets become the host name
+    and cannot be cited. Text with no link is returned unchanged."""
+    text = re.sub(r'\[([^\]]*)\]\(\s*(' + URL_RE + r')[^)]*\)',
+                  lambda m: '%s (%s)' % (m.group(1), link_host(m.group(2))), text)
+    return re.sub(URL_RE, lambda m: link_host(m.group()) + m.group()[len(m.group().rstrip('.')):], text)
+
+
 def build_prompt(web_block, urls, learned=""):
     log_txt = LOG.read_text() if LOG.exists() else ""
     # keep the snapshot + watch list (everything before the log entries) as context
@@ -163,6 +183,7 @@ def build_prompt(web_block, urls, learned=""):
     kai_path = LOG.with_name('STRATUS-128GB-VRAM-ROUTES-KAI-VIDEO-REVIEW.md')
     hardware = hardware_path.read_text()[:4000] if hardware_path.exists() else '(not available)'
     kai = kai_path.read_text()[:4000] if kai_path.exists() else '(not available)'
+    context, sizing, hardware, kai = map(without_links, (context, sizing, hardware, kai))
     return f"""Write THIS MONTH'S research-log entry for STRATUS.
 
 Standing user decision: wait for the new Mac Studio. The expensive refurbished
