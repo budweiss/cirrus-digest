@@ -198,6 +198,52 @@ class ShoreChecks(unittest.TestCase):
         self.assertIn(tax['url'],sent[0]);self.assertNotIn(sheriff['url'],sent[0])
         self.assertIn('sheriff or mortgage foreclosure sales presented as tax-lien sales',sent[1])
 
+    def test_tax_review_uses_explicit_date_and_distinguishes_no_sources(self):
+        source={'url':'https://example.com/tax','text':
+                'Wildwood municipal tax sale will be held December 10, 2026 at borough hall.'}
+        notice={'url':source['url'],'quote':source['text'],'summary':'Wildwood sale December 10, 2026.'}
+        sent=[]
+        def call(action,prompt):
+            sent.append(prompt)
+            return json.dumps({'notices':[notice]}) if len(sent)==1 else '{"approved":true,"problems":[]}'
+        with patch.object(S.media,'call',side_effect=call):
+            result=S.tax_notices([source],as_of='2026-12-01')
+        self.assertEqual(result['review_status'],'passed');self.assertEqual(len(result['notices']),1)
+        self.assertEqual(result['checked_sources'],1)
+        for prompt in sent:self.assertIn('Assessment date (America/New_York): 2026-12-01',prompt)
+        with patch.object(S.media,'call',side_effect=AssertionError('no evidence')):
+            self.assertEqual(S.tax_notices([],as_of='2026-12-01')['review_status'],'no_sources')
+
+    def test_tax_gate_record_survives_digest_failure_and_preview_is_separate(self):
+        import contextlib
+        from types import SimpleNamespace
+        source={'url':'https://example.com/tax','text':'Wildwood municipal tax sale archive with no current notice verified.'}
+        # The same zero count has two meanings: an approved empty extraction and
+        # a rejected tax review. Preserve that distinction even if render fails.
+        with tempfile.TemporaryDirectory() as td,patch.object(S,'STATE',Path(td)), \
+             patch.dict('sys.modules',{'vendor_mail_watch':SimpleNamespace(telegram=lambda _:True),
+                                      'job_status':SimpleNamespace(record=lambda *a:None)}), \
+             patch.object(S.media,'lease',return_value=contextlib.nullcontext()), \
+             patch.object(S,'call_c1',side_effect=lambda mode,*a:{'issues':0,'replies':[]}), \
+             patch.object(S,'gather',return_value=([source],[])), \
+             patch.object(S,'extract',return_value=([],'')), \
+             patch.object(S,'detail_sources',return_value=[]), \
+             patch.object(S,'render',side_effect=ValueError('shore_digest_review_failed')):
+            for live,approved in ((True,True),(False,False)):
+                replies=[json.dumps({'notices':[],'coverage':'Bounded check.'}),
+                         json.dumps({'approved':approved,'problems':[] if approved else ['Unsupported coverage']})]
+                with patch.object(S.media,'call',side_effect=replies):
+                    with self.assertRaisesRegex(ValueError,'shore_digest_review_failed'):S.run(live=live)
+            day=S.datetime.now(S.NY).date().isoformat()
+            for suffix,status in (('', 'passed'),('-preview','failed')):
+                path=Path(td)/(day+'.tax-review'+suffix+'.json')
+                saved=json.loads(path.read_text())
+                self.assertEqual(saved['review_status'],status);self.assertEqual(saved['notices'],[])
+                self.assertEqual(len(saved['model_calls']),2)
+                self.assertIn('response',saved['model_calls'][1])
+                self.assertEqual(path.stat().st_mode&0o777,0o600)
+                if status=='failed':self.assertEqual(saved['error_code'],'tax_notice_review_failed')
+
     def test_uncertain_delivery_never_sends_again(self):
         import io,shore_digest_send as sender
         date=S.datetime.now(S.NY).date().isoformat()

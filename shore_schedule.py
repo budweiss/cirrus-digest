@@ -218,19 +218,27 @@ def record_coverage(candidates,report,date,history):
     return history
 
 
-def tax_notices(sources):
+def tax_notices(sources,as_of=None,trace=None):
+    as_of=as_of or datetime.now(NY).date().isoformat()
+    if datetime.strptime(as_of,"%Y-%m-%d").date().isoformat()!=as_of:raise ValueError("tax_notice_date")
+    dated_rules=RULES+"\nAssessment date (America/New_York): "+as_of+". Determine current/upcoming relative to this date; do not infer a missing sale year. "
     # S703: only pages that announce a tax sale. 11-30: all 6 offered pages were sheriff
     # foreclosure listings matched on "municipal lien" wording, the real tax-sale pages
     # ranked 7th-8th were cut off, and the review approved 2 sheriff listings alone.
     packet=[s for s in sources if re.search(r'tax.{0,12}sale|sale of (?:tax|municipal) liens?',s['text'],re.I)]
-    if not packet:return {'notices':[],'coverage':'No current municipal tax-sale notice verified in this bounded pass.'}
+    if not packet:return {'notices':[],'coverage':'No current municipal tax-sale notice verified in this bounded pass.',
+                          'review_status':'no_sources','checked_sources':0}
     evidence=[dict(s,text=s['text'][:6000]) for s in packet[:6]]
-    prompt=RULES+'\nExtract only current municipal tax-lien sale notices and explicit property-specific tax liens. '
+    prompt=dated_rules+'\nExtract only current municipal tax-lien sale notices and explicit property-specific tax liens. '
     prompt+='Tax certificates are not ownership of a house. Never infer an absence of liens. '
-    prompt+='No general legal, deposit or redemption claims. Return JSON {"notices":[{"url":"offered source URL",'
-    prompt+='"quote":"exact contiguous excerpt", "summary":"town, source-supported sale date or lien, and verification gaps; at most 60 words"}],'
+    prompt+='Use only offered source text for verification. No general legal, deposit or redemption claims. Return ONLY JSON (no preamble or markdown fences) {"notices":[{"url":"offered source URL",'
+    prompt+='"quote":"exact contiguous excerpt of 30-900 characters", "summary":"town, source-supported sale date or lien, and verification gaps; at most 60 words"}],'
     prompt+='"coverage":"limits of what was checked"}. At most six notices. If none verified, use an empty array.\n'+json.dumps(evidence)
-    data=parse(media.call('prompt',prompt=prompt));notices=data.get('notices')
+    def ask(prompt):
+        raw=media.call('prompt',prompt=prompt)
+        if trace is not None:trace.append({'prompt':prompt,'response':raw})
+        return parse(raw)
+    data=ask(prompt);notices=data.get('notices')
     if not isinstance(notices,list) or len(notices)>6:raise ValueError('tax_notice_schema')
     offered={s['url']:s for s in evidence}
     # S702: a notice that fails the evidence check is withheld on its own. 11-30
@@ -242,10 +250,10 @@ def tax_notices(sources):
         return bool(s) and isinstance(q,str) and 30<=len(q)<=900 and q in s['text'] and isinstance(row.get('summary'),str)
     kept=[row for row in notices if verified(row)]
     def approved(rows):
-        try:check=parse(media.call('prompt',prompt=RULES+'\nReview these tax-sale observations. Reject wrong towns, past notices called upcoming, '
+        try:check=ask(dated_rules+'\nReview these tax-sale observations. Reject wrong towns, past notices called upcoming, '
             'sheriff or mortgage foreclosure sales presented as tax-lien sales, '
             'unsupported liens, tax certificates called home ownership, or general legal conclusions. '
-            'Return JSON {"approved":true,"problems":[]} or false.\n'+json.dumps({'sources':evidence,'candidate':dict(data,notices=rows)})))
+            'Return JSON {"approved":true,"problems":[]} or false.\n'+json.dumps({'sources':evidence,'candidate':dict(data,notices=rows)}))
         except ValueError:return False
         return isinstance(check,dict) and check.get('approved') is True and check.get('problems')==[]
     # S703: the same all-or-nothing at the review. 11-30: of 4 kept notices, 2 pass
@@ -255,7 +263,8 @@ def tax_notices(sources):
     else:
         passed=[row for row in kept if approved([row])]
         if not passed:raise ValueError('tax_notice_review_failed')
-    return dict(data,notices=passed,withheld=len(notices)-len(kept),rejected=len(kept)-len(passed))
+    return dict(data,notices=passed,withheld=len(notices)-len(kept),rejected=len(kept)-len(passed),
+                review_status='passed',checked_sources=len(evidence))
 
 
 def validate_candidates(data,source):
@@ -470,12 +479,19 @@ def run(live=False):
         concise=[dict(s,text='\n'.join(x['quote'] for x in candidates if x['source_url']==s['url']) or 'No accepted property extracted.') for s in unique_sources.values()]
         original_count=len(concise)
         concise+=detail_sources(candidates)
-        try:taxes=tax_notices(sources+concise[original_count:])
+        tax_trace=[]
+        try:taxes=tax_notices(sources+concise[original_count:],as_of=date,trace=tax_trace)
         except Exception as exc:
-            taxes={'notices':[],'coverage':'Current tax-lien source review did not pass; no lien-free conclusion.'}
+            taxes={'notices':[],'coverage':'Current tax-lien source review did not pass; no lien-free conclusion.',
+                   'review_status':'failed','error_type':type(exc).__name__}
             # S702: name the gate (a label from this file), never free text.
             code=re.match(r'([A-Za-z][A-Za-z0-9_]{2,59})(?:$| \()',str(exc))
+            if code:taxes['error_code']=code[1]
             gaps.append('Tax-lien review: '+type(exc).__name__+(': '+code[1] if code else ''))
+        # Persist the tax gate before synthesis/delivery can fail. A preview must
+        # never overwrite the live record, and zero notices alone is not a pass.
+        atomic(STATE/(date+'.tax-review'+('' if live else '-preview')+'.json'),
+               dict(taxes,checked_at=date,mode='live' if live else 'preview',model_calls=tax_trace))
         returned=len(taxes['notices'])+taxes.get('withheld',0)+taxes.get('rejected',0)
         for key,gate in (('withheld','tax_notice_evidence'),('rejected','tax_notice_review_failed')):
             if taxes.get(key):gaps.append('Tax-lien review: %d of %d notices withheld (%s)'%(taxes[key],returned,gate))
@@ -483,7 +499,7 @@ def run(live=False):
         md=render(concise,candidates,gaps,coverage,prior,replies,date,taxes)
         path=STATE/(date+('' if live else '-preview')+'.md');path.write_text(md);path.chmod(0o600)
         result=call_c1('live-send' if live else 'preview-send',{'date':date,'markdown':md})
-        result.update(sources=len(sources),candidates=len(candidates),gaps=len(gaps),newsletter_issues=newsletter['issues'],tax_notices=len(taxes['notices']))
+        result.update(sources=len(sources),candidates=len(candidates),gaps=len(gaps),newsletter_issues=newsletter['issues'],tax_notices=len(taxes['notices']),tax_review_status=taxes['review_status'])
         atomic(saved if live else STATE/'preview-result.json',result)
         if live:
             atomic(history_path,record_coverage(candidates,md,date,history))
