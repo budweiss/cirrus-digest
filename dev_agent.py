@@ -408,6 +408,7 @@ def call_claude_build(system: str, user: str):
     # and restores exactly the builder behaviour that worked until 09-05; the
     # raised budget stays as headroom for whole-file rewrites (the 45k-char
     # MAX_FILE_CONTEXT ceiling is ~11-15k tokens of patch text).
+    started = time.perf_counter()
     resp = requests.post(
         CLAUDE_API_URL,
         headers={"x-api-key": key, "anthropic-version": "2023-06-01",
@@ -418,6 +419,7 @@ def call_claude_build(system: str, user: str):
         timeout=300)
     resp.raise_for_status()
     data = resp.json()
+    wall_seconds = time.perf_counter() - started
     if _LB is not None:
         # S135 step 6b: this was the one llm_providers-bypassing cloud call in the
         # dev loop. Ledger the REAL usage; never let the ledger break a build.
@@ -425,7 +427,9 @@ def call_claude_build(system: str, user: str):
             _u = data.get("usage") or {}
             _LB.record_call(creds, "anthropic", model, len(system) + len(user), 0,
                             in_tok=_u.get("input_tokens"), out_tok=_u.get("output_tokens"),
-                            task="dev_agent:build")
+                            task="dev_agent:build", wall_seconds=wall_seconds,
+                            finish_reason={"end_turn": "stop", "max_tokens": "length",
+                                           "tool_use": "tool_calls"}.get(data.get("stop_reason")))
         except Exception:
             pass
     for block in data.get("content", []):
