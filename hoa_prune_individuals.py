@@ -183,6 +183,9 @@ def run(dry_run=True, db_path=None) -> dict:
         })
     path.write_text(json.dumps({"project": PROJECT, "pruned_at": stamp,
                                 "records": payload}, indent=2, default=str))
+    # S707: the file holds private owners' names and home mailing addresses;
+    # the S75 one was left world-readable.
+    path.chmod(0o600)
     # Prove it is readable and complete before touching anything.
     check = json.loads(path.read_text())
     if len(check.get("records", [])) != len(to_delete):
