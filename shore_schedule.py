@@ -382,6 +382,11 @@ def unverified_amounts(draft,sources,candidates,taxes):
 
 
 def render(sources,candidates,gaps,coverage,prior,replies,date,taxes=None):
+    # Context retrieval is not an independent fact check; unrelated properties
+    # and rental prices must not bypass candidate review through source text.
+    raw_sources=sources
+    sources=[dict(source,text='Context page fetched; no independently reviewed property or rental facts.')
+             if source.get('kind')=='listing_or_rent_context' else source for source in sources]
     offered=[s['url'] for s in sources]
     # S705: redacting only amounts left unchecked addresses/statuses in the
     # writer's context. Empty-property extraction never reviews its coverage
@@ -392,7 +397,7 @@ def render(sources,candidates,gaps,coverage,prior,replies,date,taxes=None):
                 x.get('source_url')==c['url'] for x in candidates)} for c in coverage],
             'prior_comparison':'Prior narrative is not re-verified; no property-level change established from it.',
             'prior_reports_available':bool(prior),'feedback':replies,'date':date,'tax_lien_checks':taxes or {}}
-    atomic(STATE/(date+'.render-input.json'),{'sources':sources,'candidates':candidates,
+    atomic(STATE/(date+'.render-input.json'),{'sources':raw_sources,'candidates':candidates,
         'gaps':gaps,'coverage':coverage,'prior':prior,'replies':replies,'date':date,'taxes':taxes})
     prompt=RULES+'\nCompose the Jersey Shore digest using ONLY this evidence. '+TIERS+(
         'No invented rental yields, comparable discounts, photo URLs, dates or weekday names. '

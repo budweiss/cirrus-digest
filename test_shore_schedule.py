@@ -140,9 +140,10 @@ class ShoreChecks(unittest.TestCase):
                     if len(sent)==1 else '{"approved":true,"problems":[]}')
         with tempfile.TemporaryDirectory() as td,patch.object(S,'STATE',Path(td)),patch.object(S.media,'call',side_effect=call):
             (Path(td)/'legacy-tax-lien-notes.md').write_text('7 Legacy Road has an old lien lead.')
-            S.render([SOURCE],[],['Synthetic source unavailable'],coverage,prior,[],'2026-12-01')
+            context={'url':'https://example.com/context','kind':'listing_or_rent_context','text':'6 Context Road rents for $12,345 weekly.'}
+            S.render([SOURCE,context],[],['Synthetic source unavailable'],coverage,prior,[],'2026-12-01')
             for prompt in sent:
-                for unchecked in ('9 Unchecked Avenue','8 Historical Lane','7 Legacy Road'):
+                for unchecked in ('9 Unchecked Avenue','8 Historical Lane','7 Legacy Road','6 Context Road','$12,345'):
                     self.assertNotIn(unchecked,prompt)
                 self.assertIn('Synthetic source unavailable',prompt)
                 self.assertIn('"accepted_candidates": 0',prompt)
@@ -150,6 +151,7 @@ class ShoreChecks(unittest.TestCase):
             saved=Path(td)/'2026-12-01.render-input.json'
             self.assertEqual(saved.stat().st_mode&0o777,0o600)
             self.assertEqual(json.loads(saved.read_text())['coverage'],coverage)
+            self.assertEqual(json.loads(saved.read_text())['sources'][1],context)
 
     def test_short_tax_quote_withholds_that_notice_not_all(self):
         # S702: 11-30 had 6 notices, 2 with quotes under 30 characters, and the
