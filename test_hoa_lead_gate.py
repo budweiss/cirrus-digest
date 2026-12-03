@@ -109,7 +109,9 @@ class Discovery(Isolated):
         return types.SimpleNamespace(
             MAX_CANDIDATES=60, gather_x=lambda: [], gather_web=lambda: [dict(c) for c in cands],
             load_seen=set, save_seen=lambda s: None, _resolve_url=lambda u: u,
-            council_filter=council)
+            council_filter=council,
+            # S707 db65f1e: run_discovery wraps this hook; the fake council never calls it.
+            _qualified_local_screen=lambda c, cr: None)
 
     def run_discovery(self, cands, rows, screened=None):
         saved = sys.modules.get("hoa_monitor")
