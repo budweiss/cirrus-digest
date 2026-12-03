@@ -162,7 +162,7 @@ class ShoreChecks(unittest.TestCase):
         def run(replies):
             sent=[];it=iter(replies)
             def call(action,prompt):sent.append(prompt);return next(it)
-            with patch.object(S.media,'call',side_effect=call):return S.tax_notices([source]),sent
+            with patch.object(S.media,'call',side_effect=call):return S.tax_notices([source],as_of='2026-11-30'),sent
         taxes,sent=run([json.dumps({'notices':notices,'coverage':'Synthetic coverage.'}),approve])
         self.assertEqual([n['quote'] for n in taxes['notices']],[lines[i] for i in (0,2,3,5)])
         self.assertEqual(taxes['withheld'],2);self.assertEqual(len(sent),2)
