@@ -56,6 +56,7 @@ def generate(system, source, task, *, root, complete, truncated, counter):
         tmp=path.with_suffix('.tmp');tmp.write_text(json.dumps(state));tmp.replace(path)
         receipt = {k: state[k] for k in ('started_at', 'calls', 'reserved_output', 'seconds', 'pending', 'mode', 'complete')}
         receipt.update(updated_at=time.time(), completed_sections=len(state['sections']),
+                       call_measurements=state.get('call_measurements', []),
                        max_calls=MAX_CALLS, max_reserved_output=MAX_RESERVED_OUTPUT, max_seconds=MAX_SECONDS)
         target=folder/'receipt.json';temp=target.with_suffix('.tmp')
         temp.write_text(json.dumps(receipt));temp.replace(target)
@@ -68,6 +69,10 @@ def generate(system, source, task, *, root, complete, truncated, counter):
         if (state['calls'] >= MAX_CALLS or state['reserved_output']+cap > MAX_RESERVED_OUTPUT
                 or state['seconds'] >= MAX_SECONDS):
             raise IncompleteOutput('bounded_output_budget_exhausted; partial sections retained')
+        metrics = {'stage': 'whole' if state['mode']=='whole' else 'section',
+                   'section': 0 if state['mode']=='whole' else len(state['sections'])+1,
+                   'cap': cap}
+        state.setdefault('call_measurements', []).append(metrics)
         state['calls']+=1;state['reserved_output']+=cap;state['pending']=True;save()
         started=time.monotonic()
         try:
@@ -75,9 +80,10 @@ def generate(system, source, task, *, root, complete, truncated, counter):
                 # Reject instead of discarding input. All text stays on this host.
                 if counter(instruction+'\n'+source)+cap+256 > 32768:
                     raise IncompleteOutput('bounded_output_context_limit; input preserved')
-                return complete(instruction,source,task,attempts=1,output_start=cap,output_max=cap)
+                return complete(instruction,source,task,attempts=1,output_start=cap,output_max=cap,measurement=metrics)
         finally:
-            state['seconds']+=time.monotonic()-started;state['pending']=False;save()
+            metrics['stage_seconds'] = time.monotonic()-started
+            state['seconds']+=metrics['stage_seconds'];state['pending']=False;save()
 
     if state['mode']=='whole':
         try:

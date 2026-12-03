@@ -139,7 +139,7 @@ class OutputTruncated(RuntimeError):
     pass
 
 
-def complete(system, text, task, attempts=3, *, output_start=2048, output_max=8192):
+def complete(system, text, task, attempts=3, *, output_start=2048, output_max=8192, measurement=None):
     import knowledge_freshness
     system = knowledge_freshness.apply(system, MODEL)
     # Include instructions, framing and output reserve; never rely on truncation.
@@ -164,6 +164,7 @@ def complete(system, text, task, attempts=3, *, output_start=2048, output_max=81
         for attempt in range(1, max(1, attempts) + 1):
             tracking.record(ROOT, request_id, "attempt_start", attempt, output_limit)
             outcome, finish = "error", None
+            observed = {}
             try:
                 result = request('/v1/chat/completions', {'model': MODEL,
                     'messages': [{'role': 'system', 'content': system}, {'role': 'user', 'content': text}],
@@ -173,6 +174,11 @@ def complete(system, text, task, attempts=3, *, output_start=2048, output_max=81
                 answer = choice['message'].get('content') or ''
                 import llm_budget
                 usage = result.get('usage', {})
+                for key, value in (('input_tokens', usage.get('prompt_tokens')),
+                                   ('output_tokens', usage.get('completion_tokens')),
+                                   ('wall_seconds', result.get('_cowork_wall_seconds'))):
+                    if type(value) in (int, float) and math.isfinite(value) and value >= 0:
+                        observed[key] = value
                 llm_budget.record_call({}, 'vllm', result.get('model', '?'), len(system)+len(text),
                     len(answer), task=task, tier='local', app_dir=ROOT,
                     in_tok=usage.get('prompt_tokens'), out_tok=usage.get('completion_tokens'),
@@ -183,7 +189,11 @@ def complete(system, text, task, attempts=3, *, output_start=2048, output_max=81
                     outcome = final_outcome = "accepted"
                     return answer.strip()
             finally:
-                tracking.record(ROOT, request_id, "attempt_end", attempt, output_limit, outcome, finish)
+                tracking.record(ROOT, request_id, "attempt_end", attempt, output_limit, outcome, finish, metrics=observed)
+                if measurement is not None:
+                    measurement.update(observed)
+                    measurement["outcome"] = outcome
+                    measurement["finish_reason"] = finish if finish in ("stop", "length", "tool_calls", "content_filter") else "unknown"
             failure = (OutputTruncated if choice.get("finish_reason") == "length" else RuntimeError)('incomplete_or_wrong_media_model:model=%s finish=%s answer_chars=%d'
                                    % (result.get('model'), choice.get('finish_reason'), len(answer)))
             if choice.get('finish_reason') == 'length':

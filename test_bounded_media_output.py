@@ -54,11 +54,15 @@ class Tests(unittest.TestCase):
         def request(path,payload):
             if path=='/tokenize':return {'count':100}
             seen.append(payload['max_tokens'])
-            return {'model':m.MODEL,'choices':[{'finish_reason':'stop','message':{'content':'finished prose'}}], 'usage':{'prompt_tokens':100,'completion_tokens':20}}
+            return {'model':m.MODEL,'choices':[{'finish_reason':'stop','message':{'content':'finished prose'}}], 'usage':{'prompt_tokens':100,'completion_tokens':20},'_cowork_wall_seconds':2.5}
         budget=types.SimpleNamespace(record_call=lambda *a,**kw:None,response_metrics=lambda *a:{})
         with patch.object(m,'request',request), patch.object(m,'ROOT',self.root), patch.dict(sys.modules,{'knowledge_freshness':types.SimpleNamespace(apply=lambda s,model:s),'llm_budget':budget}):
             result=m.analyze('source','instructions',root=self.root,counter=lambda text:100)
         self.assertEqual(result,'finished prose');self.assertEqual(seen,[12288])
+        receipt=json.loads(next(self.root.rglob('receipt.json')).read_text())
+        measurement=receipt['call_measurements'][0]
+        self.assertEqual((measurement['output_tokens'],measurement['wall_seconds'],measurement['finish_reason']),(20,2.5,'stop'))
+        self.assertNotIn('finished prose',json.dumps(receipt))
         calls=[]
         def injected(system,source,task):calls.append(task);return '{"claims": []}'
         self.assertEqual(m.analyze('other source','instructions',claims=True,root=self.root,caller=injected,counter=lambda text:100),[])
