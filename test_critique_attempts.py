@@ -39,7 +39,7 @@ class Tests(unittest.TestCase):
             if transport:raise RuntimeError('transport')
             reason=reasons[len(caps)-1]
             return {'model':'m','choices':[{'finish_reason':reason,'message':{'content':'private answer'}}], 'usage':{'prompt_tokens':7,'completion_tokens':9}}
-        ns={'ROOT':Path(temp.name),'MODEL':'m','MAX_OUTPUT_TOKENS':8192,'token_count':lambda x:count,'request':request,'time':types.SimpleNamespace(sleep=sleeps.append)}
+        ns={'OutputTruncated':type('OutputTruncated',(RuntimeError,),{}),'ROOT':Path(temp.name),'MODEL':'m','MAX_OUTPUT_TOKENS':8192,'token_count':lambda x:count,'request':request,'time':types.SimpleNamespace(sleep=sleeps.append)}
         functions('media_pipeline.py',['complete'],ns)
         budget=types.SimpleNamespace(record_call=lambda *a,**kw:usage.append(kw),response_metrics=lambda *a:{})
         with patch.dict(sys.modules,{'knowledge_freshness':types.SimpleNamespace(apply=lambda s,m:s),'llm_budget':budget}):

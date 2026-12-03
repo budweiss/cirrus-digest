@@ -135,7 +135,11 @@ def split_text(text, count=token_count, limit=6000, overlap=300):
     return spans
 
 
-def complete(system, text, task, attempts=3):
+class OutputTruncated(RuntimeError):
+    pass
+
+
+def complete(system, text, task, attempts=3, *, output_start=2048, output_max=8192):
     import knowledge_freshness
     system = knowledge_freshness.apply(system, MODEL)
     # Include instructions, framing and output reserve; never rely on truncation.
@@ -153,7 +157,7 @@ def complete(system, text, task, attempts=3):
     failure = RuntimeError('incomplete_or_wrong_media_model:not_attempted')
     import model_attempt_tracking as tracking
     request_id = tracking.request_id()
-    output_limit = 2048
+    output_limit = min(output_start, output_max, 32768 - input_tokens - 256)
     final_outcome = "error"
     attempt = 0
     try:
@@ -180,13 +184,13 @@ def complete(system, text, task, attempts=3):
                     return answer.strip()
             finally:
                 tracking.record(ROOT, request_id, "attempt_end", attempt, output_limit, outcome, finish)
-            failure = RuntimeError('incomplete_or_wrong_media_model:model=%s finish=%s answer_chars=%d'
+            failure = (OutputTruncated if choice.get("finish_reason") == "length" else RuntimeError)('incomplete_or_wrong_media_model:model=%s finish=%s answer_chars=%d'
                                    % (result.get('model'), choice.get('finish_reason'), len(answer)))
             if choice.get('finish_reason') == 'length':
                 # Retrying a deterministic truncation with the same output limit
                 # repeats the failure. Grow only the output allowance, preserving
                 # the full input and a framing reserve within the context ceiling.
-                output_limit = min(output_limit * 2, MAX_OUTPUT_TOKENS, 32768 - input_tokens - 256)
+                output_limit = min(output_limit * 2, output_max, 32768 - input_tokens - 256)
             if attempt < attempts:
                 time.sleep(10 * attempt)
         final_outcome = "exhausted"
@@ -271,6 +275,12 @@ def analyze(text, instructions, domain='ai', claims=False, root=ROOT,
     atomic_json(folder/'metadata.json', {'source':metadata or {},'domain':domain,
                  'model':MODEL,'pipeline_version':VERSION,'archived_at':datetime.now().isoformat()})
     spans = split_text(text, count=counter)
+    final_caller = caller
+    if not claims and caller is complete:
+        from bounded_media_output import generate
+        def final_caller(system, source, task):
+            return generate(system, source, task, root=folder, complete=complete,
+                            truncated=OutputTruncated, counter=counter)
     state_path = folder / 'coverage.json'
     outputs, all_claims, dropped = [], [], []
     for i, (start, end) in enumerate(spans):
@@ -293,7 +303,7 @@ def analyze(text, instructions, domain='ai', claims=False, root=ROOT,
             elif len(spans) > 1:
                 system += ('This is one section of a longer episode. Produce concise evidence notes '
                            'for the requested task, retaining relevant details and limitations. No more than 500 words.')
-            output = caller(system, text[start:end], 'media:' + domain)
+            output = (final_caller if len(spans) == 1 else caller)(system, text[start:end], 'media:' + domain)
             if claims:
                 parse_claims(output, text[start:end], [])   # schema check before caching
             atomic_json(checkpoint, {'start': start, 'end': end, 'answer': output})
@@ -332,7 +342,7 @@ def analyze(text, instructions, domain='ai', claims=False, root=ROOT,
         for level in range(8):
             batches = split_text(notes, count=counter, overlap=0)
             if len(batches) == 1:
-                result = caller(instructions + '\nCombine ALL section notes; preserve uncertainty and disagreements. '
+                result = final_caller(instructions + '\nCombine ALL section notes; preserve uncertainty and disagreements. '
                                 'Do not invent facts or present the notes as original quotations.', notes, 'media:'+domain+':combine')
                 break
             reduced = [caller('Compress these evidence notes for the following task, preserving named facts, '
