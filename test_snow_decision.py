@@ -87,6 +87,27 @@ class Decision(unittest.TestCase):
         self.assertNotIn('email_body',data)
         self.assertEqual(run(full)['email_body'],full)
 
+    def test_final_email_is_plain_text_and_promises_nothing(self):
+        # S709: S704's Kimi member wrote **moderate** and "send them and we'll adjust" in Bill's
+        # plain-text email (rules 7 and 5). The judges removed both; now a script does too.
+        meta=dict(mode='test',members=[],judge='test',degraded=False,reason='fixture')
+        full=f'{s.CHANGE_HEADING}\nSnowfall estimate: unchanged.\nSources: x, published 11-06.'
+        def run(body):
+            decision=dict(material_change=True,reason='changed',refresh_md='**Bold** is fine here\n'+full,email_subject='update',email_body=body)
+            with patch('builtins.open',mock_open(read_data='{}')), patch.object(s,'gather_web',return_value=('fresh synthetic evidence',[])), patch.object(s,'build_prompt',return_value='synthetic prompt'), patch.object(s,'_local_hint',return_value={}), patch.object(s.ensemble,'best_answer',return_value=(meta,json.dumps(decision))):
+                return s.decide()[0]
+        data=run('Bill,\n\nEl Nino is now **moderate**.\n* first point\n'+full+'\n\nThanks,\nCUMULUS')
+        self.assertFalse(s._run_failed(data))
+        self.assertEqual(data['email_body'],'Bill,\n\nEl Nino is now moderate.\n- first point\n'+full+'\n\nThanks,\nCUMULUS')
+        self.assertTrue(data['refresh_md'].startswith('**Bold**'))
+        for promise in ("send them and we'll adjust.","we’ll recompute.","I'll flag it.","We will adjust the package.","I am going to update it."):
+            data=run(full+'\n'+promise+'\nCUMULUS')
+            self.assertTrue(s._run_failed(data),promise)
+            self.assertNotIn('email_body',data)
+            self.assertIn('promises future work',data['reason'])
+        for fine in ("we will not invent numbers.","we'd welcome the correction.","El Nino will likely peak.","Bill will see it."):
+            self.assertEqual(run(full+'\n'+fine+'\nCUMULUS')['email_body'],full+'\n'+fine+'\nCUMULUS',fine)
+
     def test_decide_reports_malformed_reply_as_error(self):
         meta=dict(mode='test',members=[],judge='test',degraded=False,reason='fixture')
         bad=dict(material_change='false',reason='unchanged',refresh_md='outlook',email_subject='update',email_body='body')

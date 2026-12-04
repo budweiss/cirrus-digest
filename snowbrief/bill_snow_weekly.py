@@ -272,13 +272,28 @@ def has_change_section(text):
     return bool(found) and "estimate" in tail and "publish" in tail
 
 
+# S709 (Buddy, 12-03: "Both"): a script backstop for SYSTEM rules 5 and 7 on what
+# reaches Bill. A first-person promise of future work fails the run, so the 11:00
+# catch-up tries once more; "we will not invent" is a method, not a promise.
+PROMISE = re.compile(r"\b(?:we|i)['’]ll\b|\b(?:we|i)\s+(?:will|shall)\b(?!\s+not\b)"
+                     r"|\b(?:we|i)['’](?:re|m)\s+going\s+to\b|\b(?:we\s+are|i\s+am)\s+going\s+to\b", re.I)
+
+
+def plain_email(body):
+    """The email is plain text: a '* ' bullet becomes '- ', and every other asterisk goes."""
+    return re.sub(r"(?m)^([ \t]*)\*[ \t]+", r"\1- ", body).replace("*", "")
+
+
 def ready_for_bill(data):
-    """The final answer, after synthesis, has both required lines in both texts.
+    """The final answer, after synthesis, has both required lines in both texts,
+    and its email promises Bill no future work.
 
     Stricter than validate_decision on purpose. That check also runs on each panel
     member, where one missing label would abort the whole run; the judge repairs a
     member's slip, so the exact lines are required only of what reaches Bill.
     """
+    if PROMISE.search(data["email_body"]):
+        return False
     for text in (data["refresh_md"], data["email_body"]):
         tail = text.lower().partition(CHANGE_HEADING.lower())[2]
         if "snowfall estimate" not in tail or "sources:" not in tail:
@@ -398,9 +413,15 @@ def decide():
     if not validate_decision(data):
         return {"material_change": False, "error": True,
                 "reason": "invalid model decision fields; not sending."}, urls
-    if data["material_change"] and not ready_for_bill(data):
-        return {"material_change": False, "error": True,
-                "reason": "final answer lacks the snowfall estimate or sources line; not sending."}, urls
+    if data["material_change"]:
+        stars = data["email_body"].count("*")
+        data["email_body"] = plain_email(data["email_body"])
+        if stars:
+            print(f"[plain] removed {stars} asterisk(s) from the email body")
+        if not ready_for_bill(data):
+            why = ("final email promises future work" if PROMISE.search(data["email_body"])
+                   else "final answer lacks the snowfall estimate or sources line")
+            return {"material_change": False, "error": True, "reason": why + "; not sending."}, urls
     # Clean model decision — NOT an error, even if the reason prose happens to
     # contain a word like "failed"/"parse". error stays falsy on this path.
     data["urls"] = urls
