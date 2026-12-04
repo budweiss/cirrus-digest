@@ -69,6 +69,13 @@ ANTHROPIC_TIMEOUT_S = 600   # S693: llm_providers' per-call ceiling; the default
 # ── evidence grades ─────────────────────────────────────────────────────────
 # First match wins, strongest first. `T` is checked before everything else
 # because it is decided by the SOURCE, not the words in the title.
+# S711: a study ABOUT trials (how they report, whom they enrol) is meta-research,
+# not a trial result. On 12-04, [39] "Race Reporting Has Improved but
+# Representation Remains Limited in Alopecia Randomized Controlled Trials" was
+# graded A. Such a phrase is synthesis (B), and its trial words never count toward A.
+ABOUT_TRIALS = (r"\b(?:reporting|representation|diversity|inclusion|enrol?lment|quality(?! of life)|"
+                r"outcome measures?|risk of bias)\b[^.;:]{0,80}?\b(?:in|of|across|among)\b[^.;:]{0,60}?"
+                r"(?:\b(?:randomi[sz]ed|controlled|clinical)\b[\w ,-]{0,30}?\btrials\b|\brcts\b)")
 GRADES = [
     # S710: "Mendelian randomization" is genetic epidemiology, not a trial; the
     # A pattern graded one A on 12-04 (item [25]). It falls through to B.
@@ -76,7 +83,7 @@ GRADES = [
      r"(?<!mendelian )(?<!mendelian-)randomi[sz](?:ed|ation)|placebo[- ]controlled|double[- ]blind|"
      r"phase\s*(?:2b|3|iii|ii/iii)|\brct\b"),
     ("B", "cohort / epidemiology / synthesis",
-     r"mendelian[- ]randomi[sz]|"
+     r"mendelian[- ]randomi[sz]|" + ABOUT_TRIALS + "|"
      r"cohort|case[- ]control|cross[- ]sectional|registry|retrospective|"
      r"prospective|meta[- ]analys|systematic review|nationwide|population[- ]based|"
      r"incidence|prevalence|epidemiolog"),
@@ -98,7 +105,7 @@ def grade(item):
     text = "%s %s" % (item.get("title", ""), item.get("extra", ""))
     low = text.lower()
     for letter, label, pattern in GRADES:
-        if re.search(pattern, low):
+        if re.search(pattern, re.sub(ABOUT_TRIALS, " ", low) if letter == "A" else low):
             return letter, label
     return DEFAULT_GRADE
 
@@ -762,6 +769,16 @@ def selftest():
        g("Mendelian randomization and a randomised placebo-controlled trial of X") == "A")
     ck("a meta-analysis across randomized trials stays A",
        g("Network Meta-Analysis of Five Agents Across 10 Randomized Trials") == "A")
+    # S711: the 12-04 brief's item [39] title, graded A before this fix.
+    ck("a study ABOUT trials is B, never A",
+       g("Race Reporting Has Improved but Representation Remains Limited in Alopecia "
+         "Randomized Controlled Trials") == "B")
+    ck("reporting in RCTs (abbreviation) is B",
+       g("Reporting of adverse events in alopecia areata RCTs") == "B")
+    ck("quality of life inside a randomised trial stays A",
+       g("Quality of life in a randomized, placebo-controlled phase 3 trial") == "A")
+    ck("a trial named beside a study about trials stays A",
+       g("Diversity of enrolment in alopecia RCTs and a double-blind placebo-controlled trial of X") == "A")
     # The one that matters most: a registration is a plan, not a result.
     ck("a trial REGISTRATION is T, never A",
        grade({"title": "A Randomized, Double-Blind Study of X in Alopecia Areata",
