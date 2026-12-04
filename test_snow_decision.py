@@ -100,13 +100,39 @@ class Decision(unittest.TestCase):
         self.assertFalse(s._run_failed(data))
         self.assertEqual(data['email_body'],'Bill,\n\nEl Nino is now moderate.\n- first point\n'+full+'\n\nThanks,\nCUMULUS')
         self.assertTrue(data['refresh_md'].startswith('**Bold**'))
-        for promise in ("send them and we'll adjust.","we’ll recompute.","I'll flag it.","We will adjust the package.","I am going to update it."):
+        for promise in ("send them and we'll adjust.","we’ll recompute.","I'll flag it.","We will adjust the package.","I am going to update it.","Any corrections you send get folded into the estimate.","Everything recomputes with your real rates."):
             data=run(full+'\n'+promise+'\nCUMULUS')
             self.assertTrue(s._run_failed(data),promise)
             self.assertNotIn('email_body',data)
             self.assertIn('promises future work',data['reason'])
         for fine in ("we will not invent numbers.","we'd welcome the correction.","El Nino will likely peak.","Bill will see it."):
             self.assertEqual(run(full+'\n'+fine+'\nCUMULUS')['email_body'],full+'\n'+fine+'\nCUMULUS',fine)
+
+    def test_impersonal_promises_are_held_but_facts_and_requests_pass(self):
+        section=f'{s.CHANGE_HEADING}\nSnowfall estimate: unchanged.\nSources: x, published 11-06.'
+        def ready(sentence):
+            return s.ready_for_bill(dict(email_body=section+'\n'+sentence, refresh_md=section))
+        for sentence in (
+            "The moment you send your real numbers, everything recomputes.",
+            "Any corrections you send get folded straight into the estimate.",
+            "Your actual numbers will recompute everything and make it a real bid.",
+            "Your corrections will be incorporated into the next refresh.",
+            "Once you confirm rates, the estimate updates automatically.",
+        ):
+            with self.subTest(sentence=sentence):
+                self.assertFalse(ready(sentence))
+        for sentence in (
+            "Please send your corrections for expert review.",
+            "Your rates are placeholders until you confirm them.",
+            "Your corrections were incorporated into the previous estimate.",
+            "CPC updates its outlook monthly.",
+            "The estimate will not recompute itself.",
+            "Your numbers might recompute the estimate in a different tool.",
+            "The estimate is unchanged; no new snowfall figures were supplied.",
+            "If blocking develops, snowfall could increase.",
+        ):
+            with self.subTest(sentence=sentence):
+                self.assertTrue(ready(sentence))
 
     def test_decide_reports_malformed_reply_as_error(self):
         meta=dict(mode='test',members=[],judge='test',degraded=False,reason='fixture')

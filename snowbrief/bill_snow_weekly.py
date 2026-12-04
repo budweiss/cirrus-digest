@@ -276,7 +276,13 @@ def has_change_section(text):
 # reaches Bill. A first-person promise of future work fails the run, so the 11:00
 # catch-up tries once more; "we will not invent" is a method, not a promise.
 PROMISE = re.compile(r"\b(?:we|i)['’]ll\b|\b(?:we|i)\s+(?:will|shall)\b(?!\s+not\b)"
-                     r"|\b(?:we|i)['’](?:re|m)\s+going\s+to\b|\b(?:we\s+are|i\s+am)\s+going\s+to\b", re.I)
+                     r"|\b(?:we|i)['’](?:re|m)\s+going\s+to\b|\b(?:we\s+are|i\s+am)\s+going\s+to\b"
+                     # S711: observed promises can make the work, rather than 'we', the subject.
+                     # Bound the subject/action gap to one clause; past actions and requests are facts.
+                     r"|\b(?:corrections?|numbers?|rates?|estimate|everything)\b"
+                     r"(?:[ \t\n]+(?!(?:not|never|will|shall|could|might|may|cannot|won['’]t)\b)[\w'’]+){0,4}[ \t\n]+"
+                     r"(?:recomputes?|updates|gets?\s+(?:folded|incorporated)|"
+                     r"will\s+(?:be\s+)?(?:recomputed?|updated?|adjusted?|incorporated|folded))\b", re.I)
 
 
 def plain_email(body):
