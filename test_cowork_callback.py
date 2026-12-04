@@ -108,6 +108,25 @@ class CallbackTests(unittest.TestCase):
         self.assertEqual(cb.work_status(self.root, 8100)['alerts'], [])
         self.assertEqual(cb.work_status(self.root, 11600)['alerts'][0]['reason'], 'no_progress')
 
+    def test_reviewed_terminal_attempt_stays_open_without_recovery_reason(self):
+        self.hold()
+        cb.acknowledge(self.root, self.rid)
+        with cb.receipts(self.root) as db:
+            db.execute('UPDATE receipts SET received=1000')
+        with life.connect(self.root) as db:
+            evidence = json.loads(db.execute('SELECT evidence FROM requests').fetchone()[0])
+            evidence['callback_review'] = {
+                'finding': 'terminal_research_attempt_no_verified_answer_or_resumable_draft',
+                'remaining_research_attempts': 0, 'worker_active': False}
+            db.execute('UPDATE requests SET updated=1000,evidence=?', (json.dumps(evidence),))
+        result = cb.work_status(self.root, 4600)
+        self.assertEqual(result, {'open': 1, 'alerts': [
+            {'id': self.rid, 'reason': 'terminal_review_required'}]})
+        self.assertNotIn('SECRET', json.dumps(result))
+        with life.connect(self.root) as db:
+            db.execute("UPDATE requests SET state='working'")
+        self.assertEqual(cb.work_status(self.root, 4600)['alerts'][0]['reason'], 'no_progress')
+
     def test_send_hold_uncertainty_and_verified_closure(self):
         self.watch_fixture()
         for state, reason in [('ready_for_send', 'awaiting_send'),

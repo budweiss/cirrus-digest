@@ -44,16 +44,25 @@ def work_status(root, now=None):
             if row is None:
                 result['alerts'].append({'id': rid, 'reason': 'missing_request'})
                 continue
-            state, updated, _ = row
+            state, updated, raw_evidence = row
             if any(type(t) not in (int, float) or not math.isfinite(t) or t > now
                    for t in (received, updated)):
                 result['alerts'].append({'id': rid, 'reason': 'invalid_progress_time'})
                 continue
             if now - max(received, updated) < STALL_SECONDS:
                 continue
+            evidence = json.loads(raw_evidence)
+            review = evidence.get('callback_review') or {}
+            terminal_reviewed = (state == 'blocked_no_worker' and isinstance(review, dict)
+                                 and review.get('finding') in (
+                                     'terminal_research_attempt_no_verified_answer',
+                                     'terminal_research_attempt_no_verified_answer_or_resumable_draft')
+                                 and review.get('remaining_research_attempts') == 0
+                                 and review.get('worker_active') is False
+                                 and not evidence.get('artifact') and not evidence.get('sent_receipt'))
             reason = ('awaiting_send' if state == 'ready_for_send' else
                       'delivery_uncertain' if state in ('sent_unverified', 'sending', 'delivery_unknown') else
-                      'no_progress')
+                      'terminal_review_required' if terminal_reviewed else 'no_progress')
             result['alerts'].append({'id': rid, 'reason': reason})
     return result
 
