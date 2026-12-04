@@ -58,6 +58,16 @@ def prepare_medical_brief(text, user):
         # S710: vLLM's qwen3 reasoning parser leaves the blank lines that followed
         # the thinking at the start of the answer. Only leading whitespace goes.
         text = text.lstrip()
+        # S714: Claude Sonnet 5 wrote the date line as a heading ("## Brief date: 2026-12-04")
+        # in 5 of 6 member answers on the afternoon of 12-04; each was refused and two dry
+        # runs produced no brief. A requalification answer left the line out altogether.
+        # Heading marks on that one first line go; a missing line is restored from the
+        # trusted task's own date. Every other check still runs.
+        text = re.sub(r'\A#{1,6}[ \t]*(?=Brief date: \d{4}-\d{2}-\d{2}\n)', '', text)
+        dated = re.search(r"Write this week's brief, dated (\d{4}-\d{2}-\d{2})\.",
+                          user.split('\nTHE ITEMS:', 1)[0])
+        if dated and text.startswith('## '):
+            text = 'Brief date: %s\n\n%s' % (dated.group(1), text)
         if medical_brief_valid(text, user):
             return text
         header = user.split('\nTHE ITEMS:', 1)[0]

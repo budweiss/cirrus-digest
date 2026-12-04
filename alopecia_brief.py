@@ -546,7 +546,15 @@ def build(full=None, now=None, daily_dir=None, state_path=None, creds=None,
         # errors never rerun (they would pay the members twice for nothing).
         if not local or isinstance(exc, L.AccountingError):
             raise
-        local_note = "local judge failed (%s); council rerun with cloud judges" % type(exc).__name__
+        # S714: a refused MEMBER answer raises here too, before the judge is called (12-04
+        # dry run: Claude's member draft failed the format gate and the header blamed the
+        # local judge). Name the provider of the call that failed; never the error text.
+        failed = getattr(L._LAST, "provider", "") or ""
+        if failed in {k.rsplit("_", 1)[0] for k in local}:
+            local_note = "local judge failed (%s); council rerun with cloud judges" % type(exc).__name__
+        else:
+            local_note = "council call to %s failed (%s); council rerun with cloud judges" % (
+                failed or "a council model", type(exc).__name__)
         log(local_note)
         meta, body = council(base)
     else:
@@ -1031,10 +1039,11 @@ def selftest():
                 "vllm": {"url": c2, "model": "qwen3.8-27b-fp8", "timeout": 1500}}}}}))
             seen = []
 
-            def fake(fail=None, use_local=True):
+            def fake(fail=None, use_local=True, failed_by="vllm"):
                 def best_answer(system, user, c, **k):
                     seen.append((c.get("vllm_url"), c.get("vllm_timeout")))
                     if c.get("vllm_url") == c2 and fail:
+                        _L._LAST.provider = failed_by     # what llm_providers.call records
                         raise fail
                     j = "vllm" if c.get("vllm_url") == c2 and use_local else "kimi"
                     return ({"members": ["kimi", "anthropic"], "judge": j,
@@ -1059,6 +1068,15 @@ def selftest():
                and "local judge failed (ProviderError)" in m_f["local_note"]
                and "council rerun with cloud judges" in md_f
                and "local judge failed" in build_note({"local_note": m_f["local_note"]}))
+            # S714: the 12-04 dry run -- a member's answer was refused; the judge never ran.
+            sys.modules["ensemble"] = fake(_L.ProviderError("selected model returned unusable output"),
+                                           failed_by="anthropic")
+            _, md_m, m_m, _, _ = run(reg)
+            ck("build: S714 a failed MEMBER is named, and the local judge is not blamed",
+               seen == [(c2, 1500), (box, None)] and m_m["judge"] == "kimi"
+               and m_m["local_note"] == ("council call to anthropic failed (ProviderError); "
+                                         "council rerun with cloud judges")
+               and "local judge failed" not in md_m and "unusable output" not in md_m)
             sys.modules["ensemble"] = fake(_L.AccountingError("ledger"))
             try:
                 run(reg)

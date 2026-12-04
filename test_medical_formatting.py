@@ -68,6 +68,31 @@ class FormatTests(unittest.TestCase):
             self.assertEqual(contracts.prepare_medical_brief(good, fixtures.task(full)), good)
         self.assertIsNone(contracts.prepare_medical_brief('\n\nPreamble\n' + fixtures.brief(), fixtures.task()))
 
+    def test_s714_heading_marks_on_the_date_line_only_are_removed(self):
+        # 12-04: Claude Sonnet 5 member answers began "## Brief date: 2026-12-04" and were refused.
+        for full in (False, True):
+            good = fixtures.brief(full)
+            for marks in ('## ', '# ', '###', '\n\n## '):
+                raw = marks + good
+                self.assertFalse(contracts.valid('alopecia-brief', raw, fixtures.task(full)))
+                result = contracts.prepare_medical_brief(raw, fixtures.task(full))
+                self.assertEqual(result, good)
+        date_line, rest = fixtures.brief().split('\n', 1)
+        wrong = '## ' + date_line.replace(date_line[-2:], '%02d' % (int(date_line[-2:]) % 28 + 1)) + '\n' + rest
+        self.assertIsNone(contracts.prepare_medical_brief(wrong, fixtures.task()))
+        self.assertIsNone(contracts.prepare_medical_brief('## Preamble\n' + fixtures.brief(), fixtures.task()))
+        # A missing date line is restored from the task's own date (12-04 requalification answer).
+        for full in (False, True):
+            good = fixtures.brief(full)
+            missing = good.split('\n', 1)[1].lstrip('\n')
+            self.assertTrue(missing.startswith('## '))
+            self.assertEqual(blocks(contracts.prepare_medical_brief(missing, fixtures.task(full))), blocks(good))
+            self.assertTrue(contracts.prepare_medical_brief(missing, fixtures.task(full)).startswith(
+                good.split('\n', 1)[0] + '\n'))
+        self.assertIsNone(contracts.prepare_medical_brief('Preamble\n' + missing, fixtures.task(True)))
+        self.assertIsNone(contracts.prepare_medical_brief(
+            fixtures.brief().replace('## What changed', '## ## What changed'), fixtures.task()))
+
     def test_ordering_never_repairs_factual_claims(self):
         raw = permute(fixtures.brief().replace('## Trials watch\n', '## Trials watch\nUnsupported invented claim [1].\n'))
         result = contracts.prepare_medical_brief(raw, fixtures.task())
