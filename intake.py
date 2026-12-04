@@ -1348,7 +1348,11 @@ def run(dry_run: bool = False, rescan: bool = False) -> int:
         # S621: a BUILD request (a document attached, or per-lesson build
         # wording) is a deliverable, not a digest topic.
         own_words = task_solver.strip_quoted_reply(body or "")
-        attachments = ATTACHMENT_INFO.get(mid, [])
+        attachments = ATTACHMENT_INFO.get(mid)
+        if attachments is None:
+            from mail_attachment_handoff import inventory
+            saved = inventory(PROJECT_DIR, intake_lifecycle.identity(from_addr, mid))
+            attachments = saved['attachments']
         if (rec["kind"] not in ("resend", "confirmation")
                 and any(p in RESEARCH_PROJECTS for p in entry["projects"])):
             build = research_build_reason(rec["kind"], own_words, attachments)
@@ -1376,6 +1380,10 @@ def run(dry_run: bool = False, rescan: bool = False) -> int:
                     "" if task_solver.is_reply_subject(subject) else subject,
                     task_solver.strip_quoted_reply(body or ""))):
             rec["kind"] = "deliverable"
+        # S710: formatting an attached manuscript is file work, on every project.
+        # Recover attachment metadata from durable MIME after an intake restart.
+        from mail_attachment_handoff import route_document_work
+        route_document_work(rec, own_words, attachments)
         # S592: Bill's 11-08 "same list for Sussex County", a reply to a list we
         # delivered, has no list wording; both detectors above missed it.
         if (rec["kind"] in ("answer", "deliverable") and rec["status"] != "refused"
@@ -2104,6 +2112,14 @@ def selftest() -> int:
          **bounce_details(bm)}]))
     check("address-not-found alert still says check the address", "Check the address" in unknown)
 
+    # S710: a synthetic Word formatting request must enter file work.
+    from mail_attachment_handoff import route_document_work
+    synthetic_rec = {"kind": "answer", "status": "accepted"}
+    check("Word formatting routes to a file worker across non-research projects",
+          route_document_work(synthetic_rec,
+              "Format this in Microsoft Word for 5.5x8.5 and send me the formatted document in Word.",
+              [{"name": "synthetic.docx", "type": "application/octet-stream"}])
+          and synthetic_rec["kind"] == "deliverable" and bool(synthetic_rec["document_build"]))
     # S236 — attachment_names(): the only detection this pipeline has ever
     # had for "this needs a human, not the digest queue." Confirmed live:
     # Alyssa's 14MB curriculum PDF sat invisible in a queued topic title

@@ -51,7 +51,11 @@ class Agent(unittest.TestCase):
                                      message_id=mid, question=question, state='needs_review',
                                      meta={'requires_buddy': True})
         row = [1, 'client@example.test', 'Research', QUESTION, mid]
-        intake_lifecycle.capture(self.root, row)
+        from email.message import EmailMessage
+        msg = EmailMessage()
+        msg['Message-ID'] = mid
+        msg.set_content(question)
+        intake_lifecycle.capture(self.root, row, msg.as_bytes())
         intake_lifecycle.update(self.root, row, 'blocked_on_evidence', 'cowork',
                                 label + '; review saved attempt; preserve budget and send uncertainty',
                                 {'client': client, 'answer_request_id': turn['id']})
@@ -116,6 +120,74 @@ class Agent(unittest.TestCase):
         _, row = self.held()
         intake_lifecycle.update(self.root, row, 'blocked_on_evidence', 'cowork', 'review request safety hold locally')
         self.assertEqual(A.candidates(self.root, CFG, A.Ledger(self.root)), [])
+
+    def test_attached_word_routes_to_file_work_without_model_or_send(self):
+        from email.message import EmailMessage
+        from mail_attachment_handoff import inventory, route_document_work
+        import io, zipfile
+        question = 'Format this in Microsoft Word for 5.5x8.5 and send me the formatted document in Word.'
+        aid, payload = self.held(question=question)
+        rid = intake_lifecycle.identity(payload[1], payload[4])
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, 'w') as z:
+            z.writestr('word/document.xml', '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Synthetic manuscript only.</w:t></w:r></w:p></w:body></w:document>')
+        msg = EmailMessage(); msg['Message-ID'] = payload[4]; msg.set_content(question)
+        msg.add_attachment(buffer.getvalue(), maintype='application',
+                           subtype='vnd.openxmlformats-officedocument.wordprocessingml.document',
+                           filename='synthetic-manuscript.docx')
+        (self.root / 'data/intake-lifecycle' / (rid + '.eml')).write_bytes(msg.as_bytes())
+        files = inventory(self.root, rid)
+        self.assertEqual(files['state'], 'checked')
+        rec = {'kind': 'answer', 'status': 'accepted', 'requester': 'bill'}
+        self.assertTrue(route_document_work(rec, question, files['attachments']))
+        self.assertEqual(rec['kind'], 'deliverable')
+        # Legacy already-held requests must be protected independently of intake.
+        ledger = A.Ledger(self.root); row = A.candidates(self.root, CFG, ledger)[0]
+        before = Memory(self.root).get(aid)
+        from unittest.mock import Mock
+        run = Mock(side_effect=AssertionError('model must not run'))
+        send = Mock(side_effect=AssertionError('mail must not send'))
+        self.assertEqual(A.process(self.root, dict(CFG, fallback=False), row, 'synthetic', {}, run=run, send=send, notify=lambda text: None),
+                         'attachment_handoff')
+        run.assert_not_called(); send.assert_not_called()
+        self.assertFalse(ledger.attempted(rid))
+        self.assertEqual(Memory(self.root).get(aid), before)
+        self.assertEqual(self.state()[0], 'blocked_no_worker')
+        self.assertEqual(self.state()[3]['attachment_handoff']['attachment_count'], 1)
+        import cowork_callback
+        self.assertEqual(cowork_callback.eligible(self.root)[0]['id'], rid)
+        self.assertEqual(A.candidates(self.root, CFG, ledger), [])
+        # Fresh intake ends in the same visible file-worker handoff.
+        intake_lifecycle.finish(self.root, payload, rec)
+        self.assertEqual(self.state()[0], 'blocked_no_worker')
+
+    def test_missing_original_is_not_treated_as_no_attachment(self):
+        aid, payload = self.held()
+        rid = intake_lifecycle.identity(payload[1], payload[4])
+        (self.root / 'data/intake-lifecycle' / (rid + '.eml')).unlink()
+        ledger = A.Ledger(self.root); row = A.candidates(self.root, CFG, ledger)[0]
+        run = fake_run([], [])
+        self.assertEqual(A.process(self.root, CFG, row, 'synthetic', {}, run=run), 'attachment_handoff')
+        self.assertEqual(run.calls, [])
+        self.assertFalse(ledger.attempted(rid))
+        self.assertEqual(self.state()[3]['attachment_handoff']['reason'], 'mime_unavailable')
+
+    def test_document_routing_preserves_safety_and_non_file_questions(self):
+        from mail_attachment_handoff import route_document_work
+        doc = [{'name': 'test.docx', 'type': 'application/octet-stream'}]
+        for kind in ('answer', 'feedback', 'build', 'research'):
+            rec = {'kind': kind, 'status': 'accepted'}
+            self.assertTrue(route_document_work(rec, 'Please format this.', doc))
+        for kind, status, question in (
+                ('resend', 'accepted', 'Format this in Word'),
+                ('confirmation', 'accepted', 'Format this in Word'),
+                ('answer', 'refused', 'Format this in Word'),
+                ('answer', 'accepted', 'How do I format a Word document?'),
+                ('answer', 'accepted', 'What does this word mean?'),
+                ('answer', 'accepted', 'Research the history of paper.')):
+            rec = {'kind': kind, 'status': status}
+            self.assertFalse(route_document_work(rec, question, doc))
+            self.assertEqual(rec['kind'], kind)
 
     def test_parse_json_and_gate(self):
         self.assertEqual(A.parse_json('Done.\n```json\n{"status":"stuck"}\n```')['status'], 'stuck')

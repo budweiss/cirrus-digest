@@ -669,6 +669,21 @@ def process(root, cfg, row, key, creds, *, run=run_claude, send=None, verify=Non
     turn = memory.get(aid)
     if turn is None or turn['state'] != 'needs_review':
         return 'skipped_turn_state'
+    # S710: this worker only sees question/history text. Never let it guess
+    # that an attachment is absent, spend attempts on it, or send without it.
+    from mail_attachment_handoff import inventory
+    files = inventory(root, rid)
+    if files['state'] != 'checked' or files['attachments']:
+        if not claim(root, rid):
+            return 'skipped_claimed'
+        intake_lifecycle.update(root, payload, 'blocked_no_worker', 'cowork', BRIDGE_ACTION,
+                                {'attachment_handoff': {
+                                    'reason': ('attachment_requires_file_worker' if files['attachments']
+                                               else files['state']),
+                                    'attachment_count': len(files['attachments']),
+                                    'original_mime_retained': files['state'] == 'checked',
+                                    'model_attempt_started': False}})
+        return 'attachment_handoff'
     if not ledger.start(rid) or not claim(root, rid):
         return 'skipped_claimed'
     question = own_words(turn['question'], cfg['clients'][client].get('signature'))
