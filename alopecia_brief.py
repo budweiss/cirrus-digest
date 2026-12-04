@@ -95,6 +95,17 @@ GRADES = [
      r"\breview\b|narrative review|perspective|editorial|hypothes"),
 ]
 DEFAULT_GRADE = ("E", "unclassified — read the source before relying on it")
+# S714: a retraction or correction notice is not evidence, whatever the paper it
+# names was. The 09-01 brief graded "RETRACTION: ... Network Meta-Analysis" B;
+# "Correction: ...: a case report" graded C. Matched at the start of the title
+# only, so a study of JAK "withdrawal" or "correction of" a deficiency is untouched.
+NOTICES = [
+    (r"^\W*(?:notice of retraction|retraction(?: statement| notice| note)?\s*(?::|to\b|for\b|of\s*:)|"
+     r"retracted(?: article)?\s*:|withdrawn\s*:)",
+     "retraction — the paper was withdrawn by its journal; not evidence"),
+    (r"^\W*(?:correction|corrigendum|erratum)(?: notice)?\s*(?::|to\b|for\b|in\b)",
+     "correction notice — amends an earlier paper; not evidence in itself"),
+]
 
 
 def grade(item):
@@ -102,6 +113,9 @@ def grade(item):
     src = (item.get("source") or "").lower()
     if "clinicaltrials" in src or "trials" in src:
         return "T", "trial registration — a plan, not a result"
+    for pattern, label in NOTICES:
+        if re.search(pattern, (item.get("title") or "").lower()):
+            return "E", label
     text = "%s %s" % (item.get("title", ""), item.get("extra", ""))
     low = text.lower()
     for letter, label, pattern in GRADES:
@@ -779,6 +793,25 @@ def selftest():
        g("Quality of life in a randomized, placebo-controlled phase 3 trial") == "A")
     ck("a trial named beside a study about trials stays A",
        g("Diversity of enrolment in alopecia RCTs and a double-blind placebo-controlled trial of X") == "A")
+    # S714: notices are graded as notices, never as the paper they name.
+    def lab(title):
+        return grade({"title": title, "source": "pubmed"})
+    ck("the 09-01 retraction notice is a retraction, not B",
+       lab("RETRACTION: Comparative Efficacy of Janus Kinase Inhibitors Indicated for Severe Alopecia "
+           "Areata: A Bayesian Network Meta-Analysis")[1].startswith("retraction"))
+    ck("a retraction statement is a retraction",
+       lab('Retraction Statement: Paper by A, B, and C Entitled "Clinical Outcomes of X"')[1].startswith("retraction"))
+    ck("a retracted randomised trial is never A",
+       lab("RETRACTED ARTICLE: A randomized placebo-controlled trial of X") == ("E", NOTICES[0][1]))
+    ck("a correction to a case report is a correction, not C",
+       lab("Correction: X in atopic dermatitis and alopecia areata: a case report")[1].startswith("correction"))
+    ck("a corrigendum is a correction",
+       lab('Corrigendum to "Trichoscopy pattern in alopecia areata"')[1].startswith("correction"))
+    ck("a trial of correcting a deficiency stays A",
+       g("Correction of vitamin D deficiency in alopecia areata: a randomized placebo-controlled trial") == "A")
+    ck("a review of drug withdrawal stays B",
+       g("Durability and recapture after Janus kinase inhibitor withdrawal in alopecia areata: "
+         "A systematic review") == "B")
     # The one that matters most: a registration is a plan, not a result.
     ck("a trial REGISTRATION is T, never A",
        grade({"title": "A Randomized, Double-Blind Study of X in Alopecia Areata",
