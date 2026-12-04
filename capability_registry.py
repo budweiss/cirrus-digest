@@ -50,3 +50,30 @@ def contract_digest(record, root):
         if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
             raise ValueError('foundation contract changed; review required')
     return hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
+
+
+def local_endpoint_creds(route):
+    """S710: a route's reviewed local endpoint, as credential overrides.
+
+    `local_endpoints` = {"vllm": {"url": ..., "model": ..., "timeout": ...}} names
+    the server a route's local records were qualified on, e.g. the alopecia
+    brief's `vllm` is Qwen on CUMULUS2 while CUMULUS1's own `vllm` is GPT-OSS.
+    The brief and the renewal both read it here, so they cannot disagree.
+    Anything malformed raises ValueError; absent means no override.
+    """
+    from urllib.parse import urlsplit
+    spec = route.get('local_endpoints', {})
+    if not isinstance(spec, dict):
+        raise ValueError('invalid local endpoints')
+    out = {}
+    for provider, e in spec.items():
+        if provider != 'vllm' or not isinstance(e, dict) or set(e) != {'url', 'model', 'timeout'}:
+            raise ValueError('invalid local endpoint')
+        url, model, timeout = e['url'], e['model'], e['timeout']
+        parts = urlsplit(url) if isinstance(url, str) else None
+        if (not parts or parts.scheme != 'http' or not parts.hostname or parts.path not in ('', '/')
+                or parts.query or parts.fragment or not isinstance(model, str) or not model.strip()
+                or type(timeout) not in (int, float) or not 0 < timeout <= 3600):
+            raise ValueError('invalid local endpoint')
+        out.update({provider + '_url': url, provider + '_model': model, provider + '_timeout': timeout})
+    return out

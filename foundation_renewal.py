@@ -98,7 +98,8 @@ def live_records(projects, providers, served):
             for i, e in enumerate(route.get(field, [])):
                 if e.get("approved") is not True or e.get("id") not in providers:
                     continue
-                if e["id"] in LOCAL and served.get(e["id"]) != e.get("model"):
+                # S710: a route that names its own local endpoint is served by it
+                if e["id"] in LOCAL and served.get("%s/%s" % (key, e["id"]), served.get(e["id"])) != e.get("model"):
                     continue          # a model this slot no longer serves lapses (S315)
                 yield key, field, i, e
 
@@ -129,8 +130,9 @@ def decide(now, earliest, state):
     return "run"
 
 
-def served_models(creds, providers):
+def served_models(creds, providers, projects=None):
     import capability_health as H
+    from capability_registry import local_endpoint_creds
     out = {}
     for p in providers:
         if p in LOCAL:
@@ -138,6 +140,19 @@ def served_models(creds, providers):
                 out[p] = H.observe(creds, p).get("model")
             except Exception:
                 out[p] = None
+    # S710: a route may name its own local endpoint (the alopecia brief's `vllm` is
+    # Qwen on CUMULUS2, the box's is GPT-OSS). Its records are served, or lapse, by
+    # that endpoint alone, under the key "route/provider"; never the box default.
+    for key, route in (projects or {}).items():
+        if not isinstance(route, dict) or route.get("enabled") is not True or not route.get("local_endpoints"):
+            continue
+        names = route["local_endpoints"] if isinstance(route["local_endpoints"], dict) else {}
+        for p in names:
+            if p in LOCAL and p in providers:
+                try:
+                    out["%s/%s" % (key, p)] = H.observe(dict(creds, **local_endpoint_creds(route)), p).get("model")
+                except Exception:
+                    out["%s/%s" % (key, p)] = None
     return out
 
 
@@ -263,7 +278,8 @@ def run_provider(manifest_path, provider, out_path, session):
         assert sha(json.dumps(record, sort_keys=True).encode()) == case["old_record_sha256"]
         assert record["prompt_sha256"] == sha(case["system"].encode())
         assert C.contract_digest(route, HERE) == record["contract_sha256"]
-        c = dict(creds, **route.get("provider_options", {}))
+        # S710: the route's own local endpoint (registry `local_endpoints`), if any
+        c = dict(creds, **route.get("provider_options", {}), **C.local_endpoint_creds(route))
         bud = dict(c.get("llm_budget") or {})
         # the ROUTE's per-call cap is a production limit; a qualification must still
         # run its long fixture (S287 and S315 both hit this)
@@ -477,8 +493,9 @@ def run_all(creds, providers, served, projects):
 def plan():
     """What a run WOULD do on this box -- no model calls, nothing written."""
     creds = json.loads(CREDS.read_text())
-    providers = providers_here(); served = served_models(creds, providers)
+    providers = providers_here()
     projects = json.loads(REGISTRY.read_text())["projects"]
+    served = served_models(creds, providers, projects)
     index, bodies = evidence_index()
     manifest, missing = build_manifest(projects, providers, served, index, bodies)
     earliest = earliest_expiry(projects, providers, served)
@@ -512,8 +529,8 @@ def main(force=False):
         notify(answer_note + "; review on " + ("CUMULUS" if on_cumulus() else "CIRRUS"))
     creds = json.loads(CREDS.read_text())
     providers = providers_here()
-    served = served_models(creds, providers)
     projects = json.loads(REGISTRY.read_text())["projects"]
+    served = served_models(creds, providers, projects)
     earliest = earliest_expiry(projects, providers, served)
     state = load(STATE, {}) or {}
     now = time.time()
@@ -694,19 +711,23 @@ def verify(host, dirs):
     advisory_expired = 0
     for d in [r for r in recs if r["provider"] in here_providers]:
         route = p[d["route"]]; record = route[d["field"]][d["index"]]; provider = record["id"]
-        if provider not in health:
-            health[provider] = renewal_health(creds, provider)
+        # S710: a route's own local endpoint is checked there, not on the box default
+        local = C.local_endpoint_creds(route) if provider in LOCAL else {}
+        key = (d["route"], provider) if local else provider
+        if key not in health:
+            health[key] = renewal_health(dict(creds, **local), provider)
+        h = health[key]
         rows = load(Path(d["_dir"]) / d["evidence_file"], [])
         r = next(r for r in rows if (r["route"], r["field"], r["index"]) == (d["route"], d["field"], d["index"]) and r.get("response"))
         args = dict(task=record["task"], capability=record["capability"], system=r["system"],
                     contract_sha256=C.contract_digest(route, HERE))
-        admitted = A.candidates([record], [health[provider]], **args)
-        assert bool(admitted) == (d["approved"] and health[provider].get("healthy", False)), (d["route"], provider, "wrong admission")
-        if d["approved"] and not health[provider].get("healthy"):
+        admitted = A.candidates([record], [h], **args)
+        assert bool(admitted) == (d["approved"] and h.get("healthy", False)), (d["route"], provider, "wrong admission")
+        if d["approved"] and not h.get("healthy"):
             deferred.append(d["route"]); continue
         if d["approved"]:
             expired = copy.deepcopy(record); expired["expires_at"] = time.time() - 1
-            expired_admitted = bool(A.candidates([expired], [health[provider]], **args))
+            expired_admitted = bool(A.candidates([expired], [h], **args))
             assert expired_admitted == A.expiry_is_advisory(record["task"])
             advisory_expired += int(expired_admitted)
             passed += 1
@@ -744,6 +765,31 @@ def selftest():
     ck("live: CIRRUS (ollama only) owns no cloud record", not list(live_records(projects, ("ollama",), {})))
     ck("expiry: earliest live one (30 h), not the lapsing qwen (2 h)",
        earliest_expiry(projects, ("anthropic", "kimi", "vllm"), served) == now + 30 * 3600)
+    # S710: a route that names its own local endpoint is served by that endpoint alone
+    ep = {"vllm": {"url": "http://192.168.100.11:8000", "model": "qwen", "timeout": 1500}}
+    routed = {"foundation:q": {"enabled": True, "local_endpoints": ep,
+                               "judge_evaluations": [rec("vllm", "qwen", now + 40 * 3600)]},
+              "foundation:g": {"enabled": True, "evaluations": [rec("vllm", "gpt-oss", now + 50 * 3600)]}}
+    pv = ("anthropic", "kimi", "vllm")
+    ck("live: S710 a route's own endpoint serves its record (box serves gpt-oss)",
+       [(k, e["model"]) for k, _, _, e in live_records(routed, pv, {"vllm": "gpt-oss", "foundation:q/vllm": "qwen"})]
+       == [("foundation:q", "qwen"), ("foundation:g", "gpt-oss")])
+    ck("live: S710 an unreachable route endpoint lapses its record, never the box default",
+       [k for k, *_ in live_records(routed, pv, {"vllm": "qwen", "foundation:q/vllm": None})] == [])
+    import capability_health as _H
+    saved_observe = _H.observe
+    try:
+        _H.observe = lambda c, p: {"model": c.get("vllm_model") or "gpt-oss"}
+        sv = served_models({"vllm_url": "http://127.0.0.1:8000"}, pv, routed)
+        ck("served: S710 the box slot and each route endpoint are observed separately",
+           sv == {"vllm": "gpt-oss", "foundation:q/vllm": "qwen"})
+        bad = {"foundation:q": dict(routed["foundation:q"], local_endpoints={"vllm": {"url": "ftp://x"}})}
+        ck("served: S710 a malformed route endpoint is unserved (its record lapses)",
+           served_models({}, pv, bad)["foundation:q/vllm"] is None)
+        ck("served: S710 CIRRUS (no vllm here) observes no route endpoint",
+           served_models({}, ("ollama",), routed) == {"ollama": "gpt-oss"})
+    finally:
+        _H.observe = saved_observe
     mixed = {"foundation:business-idea-ideate": {"enabled": True, "evaluations": [
                  {"id": "kimi", "approved": True, "expires_at": now - 99}]},
              "foundation:pedagogy-topic": {"enabled": True, "evaluations": [

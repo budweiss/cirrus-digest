@@ -55,6 +55,8 @@ DAILY_DIR = PROJECT_DIR / "alopecia/daily"
 BRIEF_DIR = PROJECT_DIR / "alopecia/briefs"
 STATE_PATH = PROJECT_DIR / "alopecia/brief_state.json"
 CREDS_PATH = PROJECT_DIR / "config/credentials.json"
+REGISTRY_PATH = PROJECT_DIR / "config/model_capabilities.json"
+ROUTE = "foundation:alopecia-brief"
 
 TO_EMAIL = "Buddy.Weiss@outlook.com"
 SEND_JOB = "alopecia-brief"
@@ -68,10 +70,13 @@ ANTHROPIC_TIMEOUT_S = 600   # S693: llm_providers' per-call ceiling; the default
 # First match wins, strongest first. `T` is checked before everything else
 # because it is decided by the SOURCE, not the words in the title.
 GRADES = [
+    # S710: "Mendelian randomization" is genetic epidemiology, not a trial; the
+    # A pattern graded one A on 12-04 (item [25]). It falls through to B.
     ("A", "controlled trial result",
-     r"randomi[sz]ed|randomi[sz]ation|placebo[- ]controlled|double[- ]blind|"
+     r"(?<!mendelian )(?<!mendelian-)randomi[sz](?:ed|ation)|placebo[- ]controlled|double[- ]blind|"
      r"phase\s*(?:2b|3|iii|ii/iii)|\brct\b"),
     ("B", "cohort / epidemiology / synthesis",
+     r"mendelian[- ]randomi[sz]|"
      r"cohort|case[- ]control|cross[- ]sectional|registry|retrospective|"
      r"prospective|meta[- ]analys|systematic review|nationwide|population[- ]based|"
      r"incidence|prevalence|epidemiolog"),
@@ -373,8 +378,13 @@ def assemble(body, items, meta, full, since_day, today, number, cause_section=""
                 else "changes since %s" % since_day,
                 len(items)),
             ""]
+    judge = meta.get("judge") or "none"
+    if judge in ("vllm", "ollama") and (meta.get("models") or {}).get(judge):
+        judge = "%s (local)" % meta["models"][judge]      # S710: say which model
     council = "council: %s → judge %s" % (
-        ", ".join(meta.get("members") or []) or "none", meta.get("judge") or "none")
+        ", ".join(meta.get("members") or []) or "none", judge)
+    if meta.get("local_note"):
+        council += " · %s" % meta["local_note"]
     if meta.get("degraded"):
         council += " · **DEGRADED — %s.** Cross-model checking did not happen " \
                    "in full for this brief." % (meta.get("reason") or "reason not recorded")
@@ -451,7 +461,8 @@ def log(msg):
     print("[%s] %s" % (datetime.now().strftime("%Y-%m-%d %H:%M:%S"), msg))
 
 
-def build(full=None, now=None, daily_dir=None, state_path=None, creds=None):
+def build(full=None, now=None, daily_dir=None, state_path=None, creds=None,
+          registry_path=None):
     """Returns (subject, markdown, meta, items, state_update)."""
     now = now or datetime.now()
     today = now.strftime("%Y-%m-%d")
@@ -492,18 +503,39 @@ def build(full=None, now=None, daily_dir=None, state_path=None, creds=None):
                 md, meta, items, {"count": number, "last_brief_day": today})
 
     import ensemble
+    import llm_providers as L
     user = build_prompt(items, full, since_day, today)
-    meta, body = ensemble.best_answer(
-        # S693: a high-effort 14000-token answer took over 120 s (11-28 dry run).
-        SYSTEM, user, dict(creds if creds is not None else _creds(), anthropic_timeout=ANTHROPIC_TIMEOUT_S),
-        # S693: 8000 left no room for high-effort thinking on a 45-item week
-        # (11-27 truncated; 11-28 dry run returned empty text; a probe of that
-        # week used 9342 output tokens). 14000 also keeps the 183 KB judge
-        # renewal fixture under the harness's $1 per-call cap (16000 did not).
-        max_tokens=14000, task="alopecia-brief", keep_answers=True)
-    log("council: %s -> judge %s%s" % (
+    # S693: a high-effort 14000-token answer took over 120 s (11-28 dry run).
+    base = dict(creds if creds is not None else _creds(), anthropic_timeout=ANTHROPIC_TIMEOUT_S)
+    local, local_note = _local_endpoint(registry_path)
+
+    def council(c):
+        return ensemble.best_answer(
+            SYSTEM, user, c,
+            # S693: 8000 left no room for high-effort thinking on a 45-item week
+            # (11-27 truncated; 11-28 dry run returned empty text; a probe of that
+            # week used 9342 output tokens). 14000 also keeps the 183 KB judge
+            # renewal fixture under the harness's $1 per-call cap (16000 did not).
+            max_tokens=14000, task="alopecia-brief", keep_answers=True)
+    try:
+        meta, body = council(dict(base, **local))
+    except L.ProviderError as exc:
+        # S710: the local judge runs on CUMULUS2 and can time out or be busy.
+        # One rerun with the cloud judges keeps the week's brief; accounting
+        # errors never rerun (they would pay the members twice for nothing).
+        if not local or isinstance(exc, L.AccountingError):
+            raise
+        local_note = "local judge failed (%s); council rerun with cloud judges" % type(exc).__name__
+        log(local_note)
+        meta, body = council(base)
+    else:
+        if local and meta.get("judge") not in {k.rsplit("_", 1)[0] for k in local}:
+            local_note = "local judge not used (not healthy, or the week was too large for it)"
+    meta["local_note"] = local_note
+    log("council: %s -> judge %s%s%s" % (
         ",".join(meta.get("members") or []), meta.get("judge"),
-        " (DEGRADED: %s)" % meta.get("reason") if meta.get("degraded") else ""))
+        " (DEGRADED: %s)" % meta.get("reason") if meta.get("degraded") else "",
+        " [%s]" % local_note if local_note else ""))
 
     md = assemble(body, items, meta, full, since_day, today, number,
                   cause_section=cause_section)
@@ -520,6 +552,21 @@ def build(full=None, now=None, daily_dir=None, state_path=None, creds=None):
 
 def _creds(path=None):
     return json.loads(Path(path or CREDS_PATH).read_text())
+
+
+def _local_endpoint(path=None):
+    """S710: the route's reviewed local judge endpoint (Qwen on CUMULUS2) as creds.
+
+    Returns (creds, note). The registry's `local_endpoints` is the one source the
+    renewal reads too. A missing or unreadable entry means the cloud council
+    alone, and the note says so rather than failing the week's brief.
+    """
+    try:
+        from capability_registry import local_endpoint_creds
+        route = json.loads(Path(path or REGISTRY_PATH).read_text())["projects"].get(ROUTE)
+        return local_endpoint_creds(route or {}), ""
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        return {}, "local judge endpoint unreadable (%s)" % type(e).__name__
 
 
 def _write_outputs(today, md, meta, number):
@@ -549,6 +596,8 @@ def build_note(info):
         note += " [DEGRADED: %s]" % info.get("reason")
     if info.get("synthesis_empty"):
         note += " [SYNTHESIS EMPTY: items carried to next brief]"
+    if info.get("local_note"):
+        note += " [%s]" % info["local_note"]
     return note
 
 
@@ -563,6 +612,9 @@ def note_samples():
         ("a DEGRADED council",
          build_note({**full, "degraded": True, "reason": "grok timeout"}),
          "productive"),
+        ("a brief whose local judge failed (S710)",
+         build_note({**full, "local_note": "local judge failed (ProviderError); "
+                                           "council rerun with cloud judges"}), "productive"),
         ("a brief with no items at all",
          build_note({**full, "items": 0}), "zero"),
         # S256: the item count still parses; ok=False is what makes it red.
@@ -626,7 +678,8 @@ def main(argv):
                         "members": meta.get("members"),
                         "degraded": meta.get("degraded"),
                         "reason": meta.get("reason"),
-                        "synthesis_empty": meta.get("synthesis_empty")}),
+                        "synthesis_empty": meta.get("synthesis_empty"),
+                        "local_note": meta.get("local_note")}),
             ok=not meta.get("synthesis_empty"))
     return 0
 
@@ -700,6 +753,15 @@ def selftest():
     ck("murine mechanism -> D",
        g("CD8+ T-cell mediated collapse of immune privilege in mice") == "D")
     ck("unclassifiable -> E", g("Alopecia areata update") == "E")
+    # S710: the 12-04 brief's item [25] title, graded A before this fix.
+    ck("Mendelian randomization is B, never A",
+       g("Mendelian Randomization and Multi-Omics Integration Nominate ODC1, AKR1C3, CD14 "
+         "and GSTP1 and a Candidate Gut Microbiota-Gene Pathway in Alopecia Areata") == "B")
+    ck("Mendelian-randomisation (hyphen, British) is B", g("A two-sample Mendelian-randomisation study") == "B")
+    ck("a randomised trial that also uses Mendelian randomization stays A",
+       g("Mendelian randomization and a randomised placebo-controlled trial of X") == "A")
+    ck("a meta-analysis across randomized trials stays A",
+       g("Network Meta-Analysis of Five Agents Across 10 Randomized Trials") == "A")
     # The one that matters most: a registration is a plan, not a result.
     ck("a trial REGISTRATION is T, never A",
        grade({"title": "A Randomized, Double-Blind Study of X in Alopecia Areata",
@@ -910,6 +972,62 @@ def selftest():
             ck("build: the trials section rides in the brief",
                "## Trials watch — stub" in build(now=datetime(2026, 9, 18, 7),
                                                  daily_dir=d, state_path=sp, creds={})[1])
+
+            # ── S710: the registry's local judge endpoint, and the cloud rerun ──
+            import llm_providers as _L
+            c2, box = "http://192.168.100.11:8000", "http://127.0.0.1:8000"
+            reg = Path(td) / "registry.json"
+            reg.write_text(json.dumps({"version": 1, "projects": {ROUTE: {"local_endpoints": {
+                "vllm": {"url": c2, "model": "qwen3.8-27b-fp8", "timeout": 1500}}}}}))
+            seen = []
+
+            def fake(fail=None, use_local=True):
+                def best_answer(system, user, c, **k):
+                    seen.append((c.get("vllm_url"), c.get("vllm_timeout")))
+                    if c.get("vllm_url") == c2 and fail:
+                        raise fail
+                    j = "vllm" if c.get("vllm_url") == c2 and use_local else "kimi"
+                    return ({"members": ["kimi", "anthropic"], "judge": j,
+                             "models": {j: c.get("vllm_model") if j == "vllm" else "kimi-k3"}},
+                            "## What changed\n\nx [1].")
+                return types.SimpleNamespace(best_answer=best_answer)
+
+            def run(registry):
+                seen.clear()
+                return build(now=datetime(2026, 9, 18, 7), daily_dir=d, state_path=sp,
+                             creds={"vllm_url": box, "vllm_model": "gpt-oss:120b"},
+                             registry_path=registry)
+            sys.modules["ensemble"] = fake()
+            _, md_l, m_l, _, _ = run(reg)
+            ck("build: S710 the registry's local endpoint reaches the council, in one call",
+               seen == [(c2, 1500)] and m_l["local_note"] == ""
+               and "judge qwen3.8-27b-fp8 (local)" in md_l)
+            sys.modules["ensemble"] = fake(_L.ProviderError("timed out"))
+            _, md_f, m_f, _, _ = run(reg)
+            ck("build: S710 a failed local judge reruns ONCE on the box's own creds, and says so",
+               seen == [(c2, 1500), (box, None)] and m_f["judge"] == "kimi"
+               and "local judge failed (ProviderError)" in m_f["local_note"]
+               and "council rerun with cloud judges" in md_f
+               and "local judge failed" in build_note({"local_note": m_f["local_note"]}))
+            sys.modules["ensemble"] = fake(_L.AccountingError("ledger"))
+            try:
+                run(reg)
+                raised = False
+            except _L.AccountingError:
+                raised = True
+            ck("build: S710 an accounting error never reruns (no paying members twice)",
+               raised and seen == [(c2, 1500)])
+            sys.modules["ensemble"] = fake(use_local=False)
+            _, _, m_n, _, _ = run(reg)
+            ck("build: S710 a cloud judge chosen despite the local endpoint is noted",
+               seen == [(c2, 1500)] and m_n["local_note"].startswith("local judge not used"))
+            _, _, m_u, _, _ = run(Path(td) / "missing.json")
+            ck("build: S710 an unreadable registry means the cloud council, noted, one call",
+               seen == [(box, None)] and m_u["local_note"].startswith("local judge endpoint unreadable"))
+            reg.write_text(json.dumps({"version": 1, "projects": {ROUTE: {}}}))
+            _, _, m_0, _, _ = run(reg)
+            ck("build: S710 no local endpoint in the route -> cloud council, no note",
+               seen == [(box, None)] and m_0["local_note"] == "")
 
             def _boom():
                 raise RuntimeError("clinicaltrials.gov timed out")

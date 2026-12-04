@@ -57,6 +57,17 @@ class FormatTests(unittest.TestCase):
         for raw in (None, '', 1):
             self.assertIsNone(contracts.prepare_medical_brief(raw, fixtures.task()))
 
+    def test_s710_leading_blank_lines_only_are_removed(self):
+        for full in (False, True):
+            good = fixtures.brief(full)
+            for raw in ('\n\n' + good, ' \n\t\n' + good, '\n\n' + permute(good)):
+                self.assertFalse(contracts.valid('alopecia-brief', raw, fixtures.task(full)))
+                result = contracts.prepare_medical_brief(raw, fixtures.task(full))
+                self.assertEqual(blocks(result), blocks(good))
+                self.assertTrue(result.startswith('Brief date: '))
+            self.assertEqual(contracts.prepare_medical_brief(good, fixtures.task(full)), good)
+        self.assertIsNone(contracts.prepare_medical_brief('\n\nPreamble\n' + fixtures.brief(), fixtures.task()))
+
     def test_ordering_never_repairs_factual_claims(self):
         raw = permute(fixtures.brief().replace('## Trials watch\n', '## Trials watch\nUnsupported invented claim [1].\n'))
         result = contracts.prepare_medical_brief(raw, fixtures.task())

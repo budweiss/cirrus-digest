@@ -68,7 +68,12 @@ class FormatTests(unittest.TestCase):
   limit=[k.value.value for k in calls[0].keywords if k.arg=='max_tokens']
   self.assertEqual(limit,[14000])
   # S693: the creds passed to the council carry the longer Anthropic timeout.
-  creds=calls[0].args[2]
+  # S710: built once as `base`, which every council call (local judge or the cloud rerun) extends.
+  import textwrap
+  base=[n for n in ast.walk(ast.parse(textwrap.dedent(inspect.getsource(medical.build))))
+        if isinstance(n,ast.Assign) and getattr(n.targets[0],'id','')=='base']
+  self.assertEqual(len(base),1)
+  creds=base[0].value
   self.assertTrue(isinstance(creds,ast.Call) and getattr(creds.func,'id','')=='dict')
   self.assertEqual([ast.unparse(k.value) for k in creds.keywords if k.arg=='anthropic_timeout'],['ANTHROPIC_TIMEOUT_S'])
   self.assertEqual(medical.ANTHROPIC_TIMEOUT_S,600)

@@ -55,6 +55,9 @@ def prepare_medical_brief(text, user):
     Raw replies are retained by callers; this is formatting, not factual approval.
     """
     try:
+        # S710: vLLM's qwen3 reasoning parser leaves the blank lines that followed
+        # the thinking at the start of the answer. Only leading whitespace goes.
+        text = text.lstrip()
         if medical_brief_valid(text, user):
             return text
         header = user.split('\nTHE ITEMS:', 1)[0]
