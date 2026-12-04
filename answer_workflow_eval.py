@@ -138,6 +138,21 @@ def run(provider):
     return all(row["passed"] for row in rows)
 
 
+def admitted_user_bytes(records):
+    """Cap the caller at the narrowest reviewed route, including wire additions.
+
+    S713: keep existing measured capacities; never enlarge an approval to make
+    the old hard-coded 12,000-byte caller limit fit.
+    """
+    import knowledge_freshness
+    limits = [r["usable_input_tokens"]
+              - len(knowledge_freshness.apply(aw.SYSTEM, r["model"]).encode())
+              - 1024 - MAX_TOKENS for r in records]
+    if not limits or min(limits) <= 0:
+        raise ValueError("no reviewed input capacity remains")
+    return min(12000, min(limits))
+
+
 def install(providers):
     files, digest = contract()
     cases = dict(fixtures())
@@ -167,7 +182,7 @@ def install(providers):
     if not any(r["location"] == "local" for r in records):
         raise ValueError("a qualified local model is required")
     save(ROOT / "config/answer-workflow-capabilities.json",
-         {"enabled": True, "contract_files": files, "evaluations": records, "max_user_bytes": 12000})
+         {"enabled": True, "contract_files": files, "evaluations": records, "max_user_bytes": admitted_user_bytes(records)})
     print("Installed measured qualifications:", ",".join(providers), "(7-day pilot; execution flags unchanged)")
     return True
 
@@ -308,6 +323,21 @@ def selftest():
         save(target, payload)
         expect("save_roundtrip", json.loads(target.read_text()) == payload)
         expect("save_no_temp_left", not (Path(tmp) / "roundtrip.tmp").exists())
+
+    # The wire date block and reserved output must fit even at the caller cap.
+    from unittest.mock import patch
+    with patch("knowledge_freshness.apply", return_value="x" * 3075):
+        records = [{"model": "fixture", "usable_input_tokens": 18359}]
+        expect("caller_cap_matches_admission", admitted_user_bytes(records) == 10260)
+        expect("caller_cap_respects_narrowest_route", admitted_user_bytes(
+            records + [{"model": "second", "usable_input_tokens": 18000}]) == 9901)
+        expect("caller_cap_does_not_expand", admitted_user_bytes(
+            [{"model": "large", "usable_input_tokens": 65536}]) == 12000)
+        try:
+            admitted_user_bytes([{"model": "tiny", "usable_input_tokens": 4000}])
+            expect("caller_cap_rejects_exhausted_capacity", False)
+        except ValueError:
+            pass
 
     # contract: every CONTRACT file hashes to a 64-char hex digest and the
     # registry digest is deterministic across repeated calls.

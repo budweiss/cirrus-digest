@@ -591,6 +591,11 @@ def fallback_verdict(rows, tasks=None, min_rows=FALLBACK_MIN_ROWS):
         if local == 0 and paid >= 1:
             alarms.append(f"{task}: ALL {paid} call(s) went PAID, none local "
                           f"-- the local path is not being used at all")
+        elif task == "hoa-leads" and paid:
+            # S713: failed local replies still enter the spend ledger. A daily
+            # screen has too few calls for the generic rate threshold.
+            alarms.append(f"{task}: paid fallback used ({paid} call(s)); "
+                          "local attempts do not prove accepted decisions")
         elif share > thr and total >= min_rows:
             alarms.append(f"{task}: {share:.0%} paid ({paid}/{total}) "
                           f"over its {thr:.0%} threshold")
@@ -2293,6 +2298,13 @@ def _selftest_fallback(ck):
     line, n = verdict(hoa_probe + rows("hoa-leads:screen-local", local=2))
     ck("fallback: an HOA night screened locally is quiet and counted as hoa-leads",
        n is False and "hoa-leads 0/2 paid" in line)
+    line, n = verdict(hoa_probe + rows("hoa-leads:screen-local", local=5)
+                      + rows("hoa-leads", paid=1, pp="kimi"))
+    ck("fallback: failed local attempts and earlier probes cannot hide HOA paid fallback",
+       n is True and "hoa-leads: paid fallback used" in line)
+    line, n = verdict(hoa_probe + [{"task": "hoa-leads", "provider": "kimi",
+                                  "session_id": "renewal-fixture"}])
+    ck("fallback: HOA renewal-only traffic stays silent", n is False)
     line, n = verdict(rows("halftime_routing", local=20, paid=0, lp="ollama"))
     ck("fallback: ollama counts as LOCAL, not paid",
        n is False and "0/20 paid" in line)
