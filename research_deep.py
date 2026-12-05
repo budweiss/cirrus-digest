@@ -344,8 +344,30 @@ def live_adapters(state):
             estimate=B.cost_usd(model,overhead+mid,output,cfg)*(1.25 if c.get('prompt_cache',True) else 1.)
             if estimate<=route['max_cost_usd']:low=mid
             else:high=mid-1
+        full_question=q
         q=fit_followup(state,q,reqs,low)
-        return R.decompose(q,reqs,creds)[0]
+        original_call=L.call
+        def capture_reply(*args,**kwargs):
+            raw=original_call(*args,**kwargs)
+            if kwargs.get('task')=='research:decompose':
+                state.setdefault('planning_receipts',[]).append({
+                    'round':len(state['rounds']), 'raw':raw,
+                    'sha256':hashlib.sha256(raw.encode()).hexdigest(),
+                    'format_valid':R._valid_decomposition(raw)})
+            return raw
+        L.call=capture_reply
+        try:
+            for attempt in range(2):
+                before=len(state.get('planning_receipts',[]))
+                try:return R.decompose(q,reqs,creds)[0]
+                except L.ProviderError:
+                    recent=state.get('planning_receipts',[])[before:]
+                    if (attempt or state.get('planning_repair_attempts',0)>=2
+                            or not recent or recent[-1]['format_valid']):raise
+                    state['planning_repair_attempts']=state.get('planning_repair_attempts',0)+1
+                    note='JSON only. Copy success_looks_like exactly from the system. Keep every requirement in the search plan.'
+                    q=fit_followup(state,full_question,reqs,low-len(note.encode())-1)+'\n'+note
+        finally:L.call=original_call
     def gather(q):
         # Existing Brave key and quota policy, at most one paid search per question.
         with open(os.devnull,'w') as sink, contextlib.redirect_stdout(sink):

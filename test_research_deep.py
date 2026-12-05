@@ -87,6 +87,41 @@ class DeepTests(unittest.TestCase):
                 self.assertEqual(call.call_count,3)
             self.assertEqual(state['format_repair_attempts'],2)
 
+    def test_planning_retry_preserves_validator_and_is_bounded(self):
+        import sys,types,contextlib,research_task as R,llm_budget as B,llm_providers as L,knowledge_freshness as K
+        state=D.new_state('Public question',['Constraint'])
+        good=json.dumps({'subquestions':['Useful public search'],'success_looks_like':R.PLANNING_SUCCESS})
+        seen=[]
+        def decompose(q,reqs,creds):
+            if q=='Q':
+                R._council('system','user',creds,task='research:decompose',max_tokens=1500)
+                return ['Q'],'unused'
+            seen.append(q)
+            raw=L.call('anthropic','system',q,creds,task='research:decompose')
+            if not R._valid_decomposition(raw):raise L.ProviderError('selected model returned unusable output')
+            return json.loads(raw)['subquestions'],R.PLANNING_SUCCESS
+        with tempfile.TemporaryDirectory() as tmp,contextlib.ExitStack() as stack:
+            root=Path(tmp);(root/'config').mkdir()
+            (root/'config/model_capabilities.json').write_text(json.dumps({'projects':{'foundation:research:decompose':{'max_user_bytes':16000,'max_cost_usd':.1,'evaluations':[{'approved':True,'id':'anthropic','model':'model','usable_input_tokens':100000}]}}}))
+            stack.enter_context(patch.dict(sys.modules,{'cirrus_daily':types.ModuleType('cirrus_daily')}))
+            for obj,name,kw in [(R,'__file__',{'new':str(root/'research_task.py')}),(R,'_creds',{'return_value':{}}),(B,'resolve',{'return_value':({'caps_usd':{'per_session':50}},'test','/tmp/test-ledger')}),(L,'configured_model',{'return_value':'model'}),(L,'_anthropic_extra',{'return_value':{}}),(B,'cost_usd',{'return_value':0}),(K,'apply',{'side_effect':lambda s,m:s}),(R,'decompose',{'side_effect':decompose})]:
+                stack.enter_context(patch.object(obj,name,**kw))
+            call=stack.enter_context(patch.object(L,'call',side_effect=['{}',good,'{}','{}','{}']))
+            with D.live_adapters(state) as a:
+                self.assertEqual(a[0]('Public question',['Constraint']),['Useful public search'])
+                self.assertEqual(state['planning_repair_attempts'],1)
+                self.assertEqual([x['format_valid'] for x in state['planning_receipts']],[False,True])
+                self.assertIn('Copy success_looks_like exactly',seen[1])
+                self.assertIs(L.call,call)
+                with self.assertRaises(L.ProviderError):a[0]('Public question',['Constraint'])
+                self.assertEqual(state['planning_repair_attempts'],2)
+                with self.assertRaises(L.ProviderError):a[0]('Public question',['Constraint'])
+                self.assertEqual(call.call_count,5)
+                with patch.object(R,'decompose',side_effect=lambda q,r,c: decompose(q,r,c) if q=='Q' else (_ for _ in ()).throw(L.ProviderError('admission failed'))):
+                    with self.assertRaises(L.ProviderError):a[0]('Public question',['Constraint'])
+                self.assertEqual(call.call_count,5)
+                self.assertIs(L.call,call)
+
     def setup_adapters(self,state,report=UNCHECKED):
         calls={'plan':0,'gather':0,'synth':0}
         def plan(q,r):

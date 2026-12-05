@@ -129,3 +129,11 @@ public-only checkpoint and allows one correction call for that specific validati
 error, with at most two such corrections in the whole investigation. The retry
 uses the same ledger and admission gates and must pass the same renderer; invalid
 output is never substituted for a report. Other failures still stop the run.
+
+The next fresh run completed nine assessments before the tenth planner response
+failed the unchanged planning validator. Planning now retains public raw response
+receipts and permits one correction per round, at most two per investigation,
+only after an actually received invalid planning response. Admission or transport
+failures without such a response do not retry. The correction preserves the
+original requirements, fits the existing input/cost allowance, and must pass the
+same validator. All failed runs remain charged against the original $50 cap.
