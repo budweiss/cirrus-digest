@@ -48,6 +48,11 @@ class SupportTests(unittest.TestCase):
    r=verdict(us);r['checks'][0]['witnesses']=r['checks'][0]['witnesses'][:1];return r
   f={'q':[{'url':URL,'text':TEXT},{'url':'https://example.org/other','text':TEXT}]}
   self.assertEqual(self.run_gate(d,reviewer=partial,findings=f)['comparison'][0]['status'],'UNCHECKED')
+ def test_one_real_citation_does_not_launder_unretrieved_citation(self):
+  d=draft();d['comparison'][0]['evidence'][0]['sources'].append('https://example.org/not-fetched')
+  o=self.run_gate(d)
+  self.assertEqual(o['comparison'][0]['status'],'UNCHECKED')
+  self.assertNotIn('not-fetched',json.dumps(o))
  def test_requirement_and_primary_constraint_reach_reviewer(self):
   def review(us):
    self.assertEqual(us[0]['requirement'],'Local search');self.assertTrue(us[0]['primary_only']);return verdict(us)

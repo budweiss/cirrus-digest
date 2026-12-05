@@ -157,7 +157,7 @@ def verify(raw,findings,question,requirements,state,reviewer=None):
     for i,row in enumerate(data['comparison']):
         for j,c in enumerate(row['evidence']):
             units.append({'id':f'row-{i}-{j}','claim':c['text'],'requirement':row['requirement'],
-                'option':row['option'],'row_status':row['status'],'primary_only':primary,
+                'option':row['option'],'row_status':row['status'],'primary_only':primary,'missing_sources':[u for u in c['sources'] if u not in docs],
                 'sources':[{'url':u,'text':docs[u]} for u in dict.fromkeys(c['sources']) if u in docs]})
             targets.append(('comparison',i,j))
         if row['status'] in ('supported','contradicted'):
@@ -165,7 +165,7 @@ def verify(raw,findings,question,requirements,state,reviewer=None):
             units.append({'id':f'property-{i}',
                 'claim':row['option']+' '+('satisfies' if row['status']=='supported' else 'does not satisfy')+' this exact requirement: '+row['requirement'],
                 'requirement':row['requirement'],'option':row['option'],
-                'row_status':row['status'],'primary_only':primary,
+                'row_status':row['status'],'primary_only':primary,'missing_sources':[u for u in urls if u not in docs],
                 'sources':[{'url':u,'text':docs[u]} for u in urls if u in docs]})
             targets.append(('comparison',i,None))
     for section in ('recommendation','counterargument','WHAT I DID NOT CHECK'):
@@ -173,7 +173,7 @@ def verify(raw,findings,question,requirements,state,reviewer=None):
             # Unsourced caveats remain explicit questions, never asserted support.
             if section=='WHAT I DID NOT CHECK' and not c['sources']:continue
             units.append({'id':f'{section}-{i}','claim':c['text'],'requirement':'',
-                'option':'','row_status':'UNCHECKED','primary_only':primary,
+                'option':'','row_status':'UNCHECKED','primary_only':primary,'missing_sources':[u for u in c['sources'] if u not in docs],
                 'sources':[{'url':u,'text':docs[u]} for u in dict.fromkeys(c['sources']) if u in docs]})
             targets.append((section,i,None))
     if len(units)>160:raise ValueError('too many claims to verify')
@@ -181,7 +181,7 @@ def verify(raw,findings,question,requirements,state,reviewer=None):
     for u in units:
         key=hashlib.sha256((POLICY_HASH+MODEL+json.dumps({k:v for k,v in u.items() if k!='id'},sort_keys=True)).encode()).hexdigest()
         ukey=(u,key)
-        if not u['sources']:
+        if not u['sources'] or u.get('missing_sources'):
             results[u['id']]={'id':u['id'],'verdict':'unsure','reason':'No retrieved source text for this claim.','witnesses':[]}
         elif key in cache:
             c=dict(cache[key],id=u['id']);validate_checks([u],{'checks':[c]});results[u['id']]=c
