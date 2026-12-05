@@ -86,12 +86,12 @@ class MonthlyTests(unittest.TestCase):
     def test_background_document_links_are_never_offered_for_citation(self):
         # S707: 12-01 failed unoffered_source on a Hardware Watch link.
         with self.fixture() as (root, _), patch.object(S, 'SIZING', root/'sizing.md'):
-            S.SIZING.write_text('Sizing per https://github.com/x/y.')
+            (root/'sizing.md').write_text('Sizing per https://github.com/x/y.')
             (root/'STRATUS-Hardware-Watch.md').write_text(
                 'Baseline: [Mac Studio specs](https://www.apple.com/mac-studio/specs/).')
             (root/'STRATUS-128GB-VRAM-ROUTES-KAI-VIDEO-REVIEW.md').write_text(
                 'Creator video https://www.youtube.com/watch?v=abc, 128 GB claim.')
-            S.LOG.write_text('Snapshot [guide](https://docs.nvidia.com/x "t")\n## Log entries\n')
+            (root/'log.md').write_text('Snapshot [guide](https://docs.nvidia.com/x "t")\n## Log entries\n')
             offered = 'https://offered.example/a'
             prompt = S.build_prompt('--- SOURCE 1: %s ---\ntext' % offered, [offered])
             self.assertEqual(set(S.re.findall(S.URL_RE, prompt)), {offered})
@@ -102,7 +102,8 @@ class MonthlyTests(unittest.TestCase):
         self.assertEqual(S.without_links('no link here [a](b)'), 'no link here [a](b)')
 
     def test_current_user_decision_is_explicit_in_prompt(self):
-        prompt = S.build_prompt('', [])
+        with self.fixture() as (root, _), patch.object(S, 'SIZING', root/'sizing.md'):
+            prompt = S.build_prompt('', [])
         self.assertIn('No order date is committed', prompt)
         self.assertIn('expensive refurbished', prompt)
         self.assertIn('creator claims, not our benchmark', prompt)
