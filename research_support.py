@@ -35,6 +35,7 @@ is true, reject secondary summaries, community anecdotes, and third-party compar
 as support for product facts. Official domain alone is insufficient: the excerpt
 must support the complete claim and row, including version/maturity distinctions.
 For PASS select supporting quotes ONLY from witness_passages, copied exactly.
+Choose only the minimum necessary passages, at most FOUR per source.
 Use separate witnesses for separated passages; NEVER splice text with ellipses.
 Include at least one witness for EACH cited source. The selected passages together
 must establish every part of the claim and requirement; irrelevant quotes fail. If any part is unsupported return fail; if ambiguous return unsure.
@@ -114,7 +115,16 @@ def local_batch(units):
     props=schema['properties']['checks']['items']['properties']
     props['id']['enum']=[u['id'] for u in units]
     props['reason'].update(minLength=1,maxLength=1200)
-    props['witnesses']['items']['properties']['quote']['enum']=sorted(set(passages))
+    variants=[]
+    for u in units:
+        item=copy.deepcopy(schema['properties']['checks']['items'])
+        item['properties']['id']={'type':'string','const':u['id']}
+        item['properties']['witnesses']['maxItems']=4*len(u['sources'])
+        item['properties']['witnesses']['items']['properties']['quote']['enum']=sorted(set(p for source in u['sources'] for p in source['witness_passages']))
+        variants.append(item)
+    schema['properties']['checks']['items']={'anyOf':variants}
+    schema['properties']['checks']['minItems']=len(units)
+    schema['properties']['checks']['maxItems']=len(units)
     messages=[{'role':'system','content':K.apply(POLICY,MODEL)},
               {'role':'user','content':json.dumps({'units':units},ensure_ascii=False)}]
     def request(path,body):
