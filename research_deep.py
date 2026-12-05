@@ -131,6 +131,8 @@ def run(state, plan, gather, synthesise, spent, checkpoint=lambda s: None):
     seen_text = {hashlib.sha256(d['text'].encode()).hexdigest()
                  for docs in state['findings'].values() for d in docs}
     while len(state['rounds']) < state['round_limit']:
+        if state['searches'] >= state['max_searches']:
+            state['stop_reason'] = 'search_limit'; break
         if spent() + state['searches'] * SEARCH_USD >= state['budget_usd']:
             state['stop_reason'] = 'budget'; break
         unresolved, unchecked = gaps(state['report'])
@@ -190,6 +192,18 @@ def run(state, plan, gather, synthesise, spent, checkpoint=lambda s: None):
                 checkpoint(state)
                 if state['stop_reason']: break
             if state['stop_reason']: break
+            if not step['new_evidence_count'] and state['report']:
+                # No new source text cannot improve the preceding assessment.
+                # Preserve its actual evidence round; do not pay to rewrite it.
+                state['no_progress'] += 1
+                step['assessment_reused_from_round'] = state['report_round']
+                step['unresolved_requirements'], step['unchecked_angles'] = gaps(state['report'])
+                step['resolved_gaps'] = []
+                step['estimated_spend_usd'] = spent() + state['searches']*SEARCH_USD
+                checkpoint(state)
+                if state['no_progress'] >= 2:
+                    state['stop_reason'] = 'no_new_evidence'; break
+                continue
             # Every evidence item is passed; refuse oversized context instead of silently dropping it.
             prior_unknown = comparison_keys(state['report'], {'UNCHECKED'})
             state['report'] = synthesise(state['question'], state['requirements'], state['findings'])

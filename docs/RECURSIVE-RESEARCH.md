@@ -106,3 +106,11 @@ retained and billed calls remain in the same session ledger. A known timed-out
 request's conservative cost reserve can be retained in the checkpoint as
 `uncertain_cost_reserve_usd`; it is subtracted before assigning the model budget.
 The displayed ledger estimate does not include this separately labelled reserve.
+
+The live investigation completed eight assessments, then round nine retrieved no
+new sources and unnecessarily resynthesized the same evidence, hitting the output
+limit. Empty follow-up rounds now reuse the previous assessment and preserve its
+original evidence-round label. Exhausted search allowance stops before another
+paid planning call. A deterministic replay of that exact saved final round makes
+zero synthesis calls and stops at the 30-search allowance; it does not relabel the
+original live failure as a successful live stopping decision.

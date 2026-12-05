@@ -44,6 +44,22 @@ class DeepTests(unittest.TestCase):
             self.assertAlmostEqual(council.call_args.args[2]['llm_budget']['per_session_usd'],48.60)
             self.assertIs(R._council,council)
 
+    def test_empty_followups_reuse_last_assessment_without_paid_rewrite(self):
+        s=D.new_state('Question?',['Constraint']);calls,a=self.setup_adapters(s)
+        def gather(q):
+            return a[1](q) if len(s['rounds'])==1 else ([],None)
+        D.run(s,a[0],gather,a[2],a[3])
+        self.assertEqual(calls['synth'],1)
+        self.assertEqual(s['report_round'],1)
+        self.assertEqual(s['stop_reason'],'no_new_evidence')
+        self.assertEqual(s['rounds'][-1]['assessment_reused_from_round'],1)
+
+    def test_exhausted_search_allowance_stops_before_paid_planning(self):
+        s=D.new_state('Question?',['Constraint']);s['searches']=s['max_searches']
+        calls,a=self.setup_adapters(s);D.run(s,*a)
+        self.assertEqual(calls['plan'],0);self.assertEqual(calls['synth'],0)
+        self.assertEqual(s['stop_reason'],'search_limit')
+
     def setup_adapters(self,state,report=UNCHECKED):
         calls={'plan':0,'gather':0,'synth':0}
         def plan(q,r):
