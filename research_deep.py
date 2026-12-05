@@ -368,10 +368,32 @@ def live_adapters(state):
         # existing admission still checks capacity, estimated cost and truncation.
         original_council=R._council
         def with_headroom(system,user,creds,task,max_tokens=6000):
-            return original_council(system,user,dict(creds,anthropic_timeout=600),task,
+            result=original_council(system,user,dict(creds,anthropic_timeout=600),task,
                 max_tokens=32000 if task=='research:synthesise' else max_tokens)
+            if task=='research:synthesise':
+                state.setdefault('synthesis_receipts',[]).append({
+                    'round':len(state['rounds']), 'raw':result[1],
+                    'sha256':hashlib.sha256(result[1].encode()).hexdigest(),
+                    'format_valid':False})
+            return result
         R._council=with_headroom
-        try:return R.synthesise(q+concise,reqs,findings,creds)[1]
+        try:
+            for attempt in range(2):
+                try:
+                    report=R.synthesise(q+concise,reqs,findings,creds)[1]
+                    if state.get('synthesis_receipts'):
+                        state['synthesis_receipts'][-1]['format_valid']=True
+                    return report
+                except ValueError as exc:
+                    if (str(exc)!='invalid research synthesis citation structure' or attempt
+                            or state.get('format_repair_attempts',0)>=2):raise
+                    state['format_repair_attempts']=state.get('format_repair_attempts',0)+1
+                    concise += ('\nYour previous response failed the unchanged citation-format validator. '
+                        'Return only the required JSON object. All text fields must be single-line '
+                        'strings with no URLs or www. URLs belong only in sources arrays and must '
+                        'exactly match supplied source URLs. Include exactly one recommendation '
+                        'and one counterargument. Preserve every requirement and mark unsupported '
+                        'claims UNSOURCED with an empty sources array; do not invent evidence.')
         finally:R._council=original_council
     try:yield plan,gather,synthesise,lambda:B.session_spent(state['session'],ledger) or 0.
     finally:ensemble.best_answer=original

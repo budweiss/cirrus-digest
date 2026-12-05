@@ -60,6 +60,33 @@ class DeepTests(unittest.TestCase):
         self.assertEqual(calls['plan'],0);self.assertEqual(calls['synth'],0)
         self.assertEqual(s['stop_reason'],'search_limit')
 
+    def test_format_retry_is_bounded_and_does_not_accept_rejected_output(self):
+        import sys,types,research_task as R,llm_budget as B
+        state=D.new_state('Public question',['Constraint'])
+        seen=[]
+        def synth(q,reqs,findings,creds):
+            seen.append(q)
+            if len(seen)==1:raise ValueError('invalid research synthesis citation structure')
+            return {},'valid report'
+        with patch.dict(sys.modules,{'cirrus_daily':types.ModuleType('cirrus_daily')}), \
+             patch.object(R,'_creds',return_value={}), \
+             patch.object(B,'resolve',return_value=({'caps_usd':{'per_session':50}},'test','/tmp/test-ledger')), \
+             patch.object(R,'synthesise',side_effect=synth):
+            with D.live_adapters(state) as a:
+                self.assertEqual(a[2]('Public question',['Constraint'],{}),'valid report')
+            self.assertEqual(state['format_repair_attempts'],1)
+            self.assertIn('previous response failed',seen[1])
+        with patch.dict(sys.modules,{'cirrus_daily':types.ModuleType('cirrus_daily')}), \
+             patch.object(R,'_creds',return_value={}), \
+             patch.object(B,'resolve',return_value=({'caps_usd':{'per_session':50}},'test','/tmp/test-ledger')), \
+             patch.object(R,'synthesise',side_effect=ValueError('invalid research synthesis citation structure')) as call:
+            with D.live_adapters(state) as a:
+                with self.assertRaises(ValueError):a[2]('Public question',['Constraint'],{})
+                self.assertEqual(call.call_count,2)
+                with self.assertRaises(ValueError):a[2]('Public question',['Constraint'],{})
+                self.assertEqual(call.call_count,3)
+            self.assertEqual(state['format_repair_attempts'],2)
+
     def setup_adapters(self,state,report=UNCHECKED):
         calls={'plan':0,'gather':0,'synth':0}
         def plan(q,r):

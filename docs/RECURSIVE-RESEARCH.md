@@ -122,3 +122,10 @@ These are request ceilings, not spending permission: the unchanged reviewed
 capacity checks and $1 per-call synthesis gate must still admit the estimated
 request, and truncated output is still rejected. The 16,000-token run remains
 recorded as a failure; a new full live run is required to validate the change.
+
+The next live run completed three assessments, then the unchanged citation renderer
+rejected round four. Deeper synthesis now retains raw response receipts in the
+public-only checkpoint and allows one correction call for that specific validation
+error, with at most two such corrections in the whole investigation. The retry
+uses the same ledger and admission gates and must pass the same renderer; invalid
+output is never substituted for a report. Other failures still stop the run.
