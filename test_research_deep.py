@@ -148,6 +148,25 @@ class DeepTests(unittest.TestCase):
         s['question']='too long '*200
         with self.assertRaises(D.PlanningBriefTooLarge):D.fit_followup(s,s['question'],s['requirements'],600)
 
+    def test_real_cli_writes_checkpoint_report_and_trail(self):
+        import contextlib,io
+        @contextlib.contextmanager
+        def adapters(state):
+            calls,a=self.setup_adapters(state)
+            yield a
+        with tempfile.TemporaryDirectory() as td:
+            brief=Path(td)/'brief.md';brief.write_text('Public question\n- Constraint\n')
+            sink=io.StringIO()
+            with patch.object(D,'live_adapters',adapters),contextlib.redirect_stdout(sink):
+                rc=D.main(['--public-brief',str(brief),'--rounds','2','--max-usd','5','--output',td])
+            self.assertEqual(rc,0)
+            receipt=json.loads(sink.getvalue());state=json.loads(Path(receipt['checkpoint']).read_text())
+            report=Path(receipt['report']).read_text()
+            self.assertEqual(state['stop_reason'],'round_limit');self.assertEqual(len(state['rounds']),2)
+            self.assertIn('Question:',report);self.assertIn('https://example.org/',report)
+            self.assertEqual(Path(receipt['checkpoint']).stat().st_mode&0o777,0o600)
+            self.assertFalse(Path(receipt['checkpoint']).with_suffix('.lock').exists())
+
     def test_resume_requires_explicit_extra_rounds(self):
         with self.assertRaises(SystemExit):D.main(['--resume','unused.json','--dry-run'])
 
