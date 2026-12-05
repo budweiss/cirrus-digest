@@ -1,0 +1,91 @@
+# Follow-up research with a bounded evidence trail
+
+`research_deep.py` is an optional, hand-run public-research entry point. It uses
+`research_task.decompose` and `research_task.synthesise`, with their existing
+reviewed prompts, model identities, admission gates and output renderer. It
+adds no schedule and sends no mail or Telegram messages.
+
+## What it does
+
+1. Plan up to three source questions for the original brief.
+2. Search and fetch public pages, then produce a cited assessment.
+3. Feed unresolved requirements and unchecked angles back into the planner,
+   along with earlier queries so it can choose narrower follow-up questions.
+4. Repeat until requirements are assessed, queries repeat, two rounds add no
+   new evidence, a call fails, context/budget limits are reached, or ten rounds
+   are complete.
+
+Ten rounds is a maximum, not ten levels of exponential branching. Each round
+has at most three queries and each query supplies at most two source excerpts.
+Duplicate URLs are retained once; identical text on another URL does not count
+as progress. Every round saves its questions, target gaps, source URLs, report,
+remaining unknowns and costs. The final report explains the research trail.
+
+A resolved requirement may be contradicted: a supported negative answer is a
+valid outcome. Missing retrieval never establishes that no answer exists.
+Repeated queries or no new evidence mean this investigation exhausted its
+current leads, not that all possible research is exhausted. Fetched pages use
+bounded excerpts, which are explicitly disclosed. Stored cookies are not used;
+non-public addresses and credential-bearing URLs are refused, including on
+redirects. Only explicitly public, non-sensitive briefs belong in this mode.
+Private, financial, holdings and private-report work must use owned-machine
+local-only workflows instead.
+
+## Budget and continuation
+
+Default: **10 rounds and $50 total**. Smaller dollar and round limits are
+supported. The existing LLM ledger enforces one stable session budget. The
+maximum allowed Brave search cost is reserved before assigning the model
+budget, using the existing wrapper's $0.005/search accounting estimate. This
+mode uses Brave directly, without the unbudgeted paid search-fallback chain.
+The report labels the combined model/search figure as estimated spend.
+
+At round ten the program stops. If the last round added evidence, recent rounds resolved a cited evidence
+gap, and unresolved leads remain, it writes a continuation request with those leads, why they
+are promising and the remaining budget. It never automatically starts round
+eleven. Explicitly approving an extension preserves the session ID, ledger,
+previous spend, source history and earlier questions. It must run on the same
+host and ledger; an extension cannot silently reset the dollar cap.
+
+## Usage on CUMULUS1
+
+Create a public brief with the question as prose and each hard requirement on
+a `- ` line. Use a genuinely public input; do not place private information in a
+file just because the flag is named public.
+
+```sh
+cd ~/cirrus-digest
+.venv/bin/python research_deep.py --public-brief /path/to/public-brief.md --dry-run
+.venv/bin/python research_deep.py --public-brief /path/to/public-brief.md --rounds 10 --max-usd 50
+```
+
+Dry run validates the request without credentials, network access or model
+calls. A live run prints its checkpoint/report paths and final disposition.
+Reports and checkpoints default to `out/research-deep/<session>/`, mode 0600.
+If a later round fails, the report explicitly identifies the last round whose
+evidence it actually assessed. Source and question details are kept in the
+checkpoint, rather than being printed to a general log.
+
+After Buddy approves continuing the specific investigation:
+
+```sh
+.venv/bin/python research_deep.py --resume out/research-deep/<session>/state.json --more-rounds 5
+```
+
+An extension accepts one to ten additional rounds, only from a run stopped at
+its round limit. It does not renew model routes or bypass lapsed approvals.
+There is no automatic notification delivery: when operating it from chat,
+read the resulting continuation request and bring it back to Buddy.
+
+## Planning context and failures
+
+Follow-up context is fitted to the live planning route's existing cost and
+context limits. The full original question and hard requirements are retained;
+the next call receives only the unresolved points that fit, while the complete
+history remains in the checkpoint. An original brief that cannot fit is refused
+rather than silently dropping a requirement or raising the route budget. Public
+page fetches also have a thirty-second wall deadline.
+
+The initial live two-round test exposed this per-call planning-budget limit.
+Its failed receipt was retained, and the compact follow-up path was tested
+against the real reviewed route before deployment.

@@ -1,0 +1,154 @@
+import copy,json,tempfile,unittest
+from pathlib import Path
+from unittest.mock import patch
+import research_deep as D
+
+UNCHECKED='## Comparison\n\n| Requirement | Option | Status | Evidence |\n|---|---|---|---|\n| Constraint | Choice | UNCHECKED | Missing source UNSOURCED |\n\n## WHAT I DID NOT CHECK\n\n- What source could establish this? UNSOURCED\n'
+CLEAR=UNCHECKED.replace('UNCHECKED |','supported |').replace('Missing source UNSOURCED', 'Source fact <https://example.org/source>')
+
+class DeepTests(unittest.TestCase):
+    def setup_adapters(self,state,report=UNCHECKED):
+        calls={'plan':0,'gather':0,'synth':0}
+        def plan(q,r):
+            calls['plan']+=1
+            return ['Topic %d distinctive evidence %s'%(calls['plan'],'x'*calls['plan'])]
+        def gather(q):
+            calls['gather']+=1
+            n=calls['gather']
+            return [{'url':'https://example.org/%s'%n,'text':'New primary evidence %s'%n}],None
+        def synth(*args):calls['synth']+=1;return report
+        return calls,(plan,gather,synth,lambda:0.)
+
+    def test_ten_rounds_stop_and_offer_bounded_continuation(self):
+        s=D.new_state('Question?',['Constraint']);calls,adapters=self.setup_adapters(s)
+        D.run(s,*adapters)
+        self.assertEqual(len(s['rounds']),10);self.assertEqual(s['stop_reason'],'round_limit')
+        self.assertTrue(s['continuation']['approval_required']);self.assertFalse(s['continuation']['promising'])
+        with self.assertRaises(ValueError):D.run(s,*adapters)
+        session=s['session'];D.approve_extension(s,2);D.run(s,*adapters)
+        self.assertEqual(len(s['rounds']),12);self.assertEqual(s['session'],session);self.assertEqual(s['searches'],12)
+
+    def test_continuation_recommendation_requires_real_gap_progress(self):
+        s=D.new_state('Q',['Constraint']);calls,a=self.setup_adapters(s)
+        def synth(*args):
+            extra='\n| Another requirement | Choice | UNCHECKED | Nothing supplied UNSOURCED |\n'
+            return (CLEAR if len(s['rounds'])==10 else UNCHECKED)+extra
+        D.run(s,a[0],a[1],synth,a[3])
+        self.assertEqual(s['stop_reason'],'round_limit')
+        self.assertTrue(s['continuation']['request_more'])
+        self.assertEqual(s['continuation']['resolved_recently'], [('constraint','choice')])
+
+    def test_two_empty_rounds_stop_without_claiming_no_evidence_exists(self):
+        s=D.new_state('Question?',['Constraint']);calls,a=self.setup_adapters(s)
+        D.run(s,a[0],lambda q:([],None),a[2],a[3])
+        self.assertEqual(s['stop_reason'],'no_new_evidence');self.assertEqual(len(s['rounds']),2)
+        self.assertIn('UNCHECKED',s['report'])
+
+    def test_repeated_questions_are_not_searched_again(self):
+        s=D.new_state('Question?',['Constraint']);calls,a=self.setup_adapters(s)
+        D.run(s,lambda q,r:['What is the evidence?'],a[1],a[2],a[3])
+        self.assertEqual(s['stop_reason'],'repeated_questions');self.assertEqual(calls['gather'],1)
+
+    def test_duplicate_content_is_not_counted_as_progress(self):
+        s=D.new_state('Question?',['Constraint']);calls,a=self.setup_adapters(s)
+        def gather(q):return [{'url':'https://example.org/'+str(len(s['asked'])),'text':'Same syndicated content'}],None
+        D.run(s,a[0],gather,a[2],a[3]);self.assertEqual(len(s['rounds']),3)
+        self.assertEqual(s['stop_reason'],'no_new_evidence')
+
+    def test_known_requirement_can_stop_early(self):
+        s=D.new_state('Question?',['Constraint']);calls,a=self.setup_adapters(s,CLEAR)
+        D.run(s,*a);self.assertEqual(s['stop_reason'],'requirements_assessed');self.assertEqual(len(s['rounds']),1)
+
+    def test_missing_requirement_must_not_look_resolved(self):
+        s=D.new_state('Question?',['Entirely different requirement']);calls,a=self.setup_adapters(s,CLEAR)
+        D.run(s,*a);self.assertNotEqual(s['stop_reason'],'requirements_assessed')
+
+    def test_total_budget_stops_before_another_call(self):
+        s=D.new_state('Question?',['Constraint']);calls,a=self.setup_adapters(s)
+        D.run(s,*a[:3],lambda:50.)
+        self.assertEqual(calls['plan'],0);self.assertEqual(s['stop_reason'],'budget')
+
+    def test_failure_checkpoints_and_retains_last_complete_report(self):
+        s=D.new_state('Question?',['Constraint']);calls,a=self.setup_adapters(s);saved=[]
+        def plan(q,r):
+            if len(s['rounds'])==2:raise RuntimeError('deliberately not exported')
+            return a[0](q,r)
+        D.run(s,plan,*a[1:],checkpoint=lambda x:saved.append(copy.deepcopy(x)))
+        self.assertEqual(s['stop_reason'],'call_failed');self.assertEqual(s['report_round'],1)
+        self.assertEqual(saved[-1]['stop_reason'],'call_failed')
+        self.assertNotIn('deliberately not exported',json.dumps(saved))
+
+    def test_followup_is_driven_by_saved_gaps(self):
+        s=D.new_state('Original brief',['Constraint'],rounds=2);calls,a=self.setup_adapters(s);prompts=[]
+        def plan(q,r):prompts.append(q);return a[0](q,r)
+        D.run(s,plan,*a[1:]);self.assertIn('What source could establish this?',prompts[1]);self.assertIn('Original brief',prompts[1])
+
+    def test_per_round_fanout_is_bounded(self):
+        s=D.new_state('Question?',['Constraint'],rounds=1,questions=3);calls,a=self.setup_adapters(s)
+        D.run(s,lambda q,r:['one alpha','two beta','three gamma','four delta'],*a[1:]);self.assertEqual(calls['gather'],3)
+
+    def test_limits_and_resume_keep_budget(self):
+        for kwargs in ({'rounds':11},{'budget':51},{'questions':7}):
+            with self.assertRaises(ValueError):D.new_state('Q',[],**kwargs)
+        s=D.new_state('Q',[]);s['stop_reason']='round_limit';session=s['session'];D.approve_extension(s,3)
+        self.assertEqual(s['budget_usd'],50);self.assertEqual(s['session'],session)
+        with self.assertRaises(ValueError):D.approve_extension(s,3)
+
+    def test_save_is_atomic_and_private(self):
+        with tempfile.TemporaryDirectory() as td:
+            p=Path(td)/'state.json';s=D.new_state('Q',[]);D.save_state(p,s)
+            self.assertEqual(json.loads(p.read_text()),s);self.assertEqual(p.stat().st_mode&0o777,0o600)
+
+    def test_private_and_credential_urls_are_refused_before_fetch(self):
+        with patch('urllib.request.build_opener') as op:
+            for url in ['http://example.org/','https://u:p@example.org/','https://example.org/?token=x']:
+                with self.assertRaises(ValueError):D.public_page(url)
+            with patch('socket.getaddrinfo',return_value=[(2,1,6,'',('127.0.0.1',443))]):
+                with self.assertRaises(ValueError):D.public_page('https://example.org/')
+            op.assert_not_called()
+
+    def test_live_adapters_preserve_session_and_search_reserve(self):
+        import sys, types
+        from contextlib import ExitStack
+        state=D.new_state('Q',['Constraint'])
+        captured=[]
+        ensemble=types.SimpleNamespace(best_answer=lambda *a,**kw: captured.append(kw) or ({},'ok'))
+        budget=types.SimpleNamespace(resolve=lambda *a: ({'caps_usd':{'per_session':100}},'c1','/fake/ledger'), session_spent=lambda *a:7.)
+        def decompose(q,reqs,creds):
+            ensemble.best_answer('sys','user',creds,task='research:decompose')
+            captured.append(creds);return ['query'],'success'
+        research=types.SimpleNamespace(__file__='/app/research_task.py',_creds=lambda:{},decompose=decompose,synthesise=lambda *a:({},'report'))
+        modules={'ensemble':ensemble,'llm_budget':budget,'research_task':research,
+                 'cirrus_daily':types.SimpleNamespace(brave_search=lambda *a,**kw:[]),
+                 'knowledge_freshness':types.SimpleNamespace(fetched_source=lambda *a:{})}
+        with patch.dict(sys.modules,modules):
+            with D.live_adapters(state) as a:
+                ensemble.best_answer('sys','user',{},task='research:decompose');self.assertEqual(a[3](),7.)
+            self.assertEqual(captured[0]['session_id'],state['session'])
+            self.assertEqual(state['max_searches']*D.SEARCH_USD,.15)
+            state['budget_host']='another-machine'
+            with self.assertRaises(ValueError):
+                with D.live_adapters(state): pass
+
+    def test_followup_context_remains_valid_json_when_large(self):
+        state=D.new_state('Q',['Constraint'],rounds=2);calls,a=self.setup_adapters(state)
+        large=UNCHECKED+'\n'+(' - padding '*10000)
+        prompts=[]
+        def plan(q,r): prompts.append(q);return a[0](q,r)
+        D.run(state,plan,a[1],lambda *args:large,a[3])
+        data=prompts[1].split('verified facts:\n',1)[1]
+        self.assertIsInstance(json.loads(data),dict);self.assertLess(len(data.encode()),6500)
+
+    def test_compaction_preserves_original_brief_and_target_gap(self):
+        s=D.new_state('Original public question',['Constraint']);s['report']=UNCHECKED;s['rounds']=[{}]
+        fitted=D.fit_followup(s,'Original public question '+('padding '*2000),s['requirements'],600)
+        self.assertIn('Original public question',fitted);self.assertIn('Constraint for Choice',fitted)
+        self.assertLess(len(fitted.encode()),600)
+        self.assertTrue(s['rounds'][-1]['planning_context']['full_evidence_retained_in_checkpoint'])
+        s['question']='too long '*200
+        with self.assertRaises(D.PlanningBriefTooLarge):D.fit_followup(s,s['question'],s['requirements'],600)
+
+    def test_resume_requires_explicit_extra_rounds(self):
+        with self.assertRaises(SystemExit):D.main(['--resume','unused.json','--dry-run'])
+
+if __name__=='__main__':unittest.main()
