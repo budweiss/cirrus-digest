@@ -368,8 +368,8 @@ def live_adapters(state):
         # existing admission still checks capacity, estimated cost and truncation.
         original_council=R._council
         def with_headroom(system,user,creds,task,max_tokens=6000):
-            return original_council(system,user,dict(creds,anthropic_timeout=300),task,
-                max_tokens=16000 if task=='research:synthesise' else max_tokens)
+            return original_council(system,user,dict(creds,anthropic_timeout=600),task,
+                max_tokens=32000 if task=='research:synthesise' else max_tokens)
         R._council=with_headroom
         try:return R.synthesise(q+concise,reqs,findings,creds)[1]
         finally:R._council=original_council

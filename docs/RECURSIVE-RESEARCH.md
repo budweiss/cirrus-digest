@@ -114,3 +114,11 @@ original evidence-round label. Exhausted search allowance stops before another
 paid planning call. A deterministic replay of that exact saved final round makes
 zero synthesis calls and stops at the 30-search allowance; it does not relabel the
 original live failure as a successful live stopping decision.
+
+A subsequent fresh live run (same public brief, aggregate budget carried forward)
+exhausted the 16,000-token allowance on a round with new evidence. The current
+request now allows 32,000 output tokens and a 600-second connection timeout.
+These are request ceilings, not spending permission: the unchanged reviewed
+capacity checks and $1 per-call synthesis gate must still admit the estimated
+request, and truncated output is still rejected. The 16,000-token run remains
+recorded as a failure; a new full live run is required to validate the change.

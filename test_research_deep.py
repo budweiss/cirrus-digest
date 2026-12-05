@@ -39,8 +39,8 @@ class DeepTests(unittest.TestCase):
              patch.object(R,'_council',return_value=({},'report')) as council:
             with D.live_adapters(state) as adapters:
                 self.assertEqual(adapters[2](state['question'],state['requirements'],{}),'report')
-            self.assertEqual(council.call_args.kwargs['max_tokens'],16000)
-            self.assertEqual(council.call_args.args[2]['anthropic_timeout'],300)
+            self.assertEqual(council.call_args.kwargs['max_tokens'],32000)
+            self.assertEqual(council.call_args.args[2]['anthropic_timeout'],600)
             self.assertAlmostEqual(council.call_args.args[2]['llm_budget']['per_session_usd'],48.60)
             self.assertIs(R._council,council)
 
