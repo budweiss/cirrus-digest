@@ -91,6 +91,22 @@ class DispatchTests(unittest.TestCase):
         with patch.dict(lp._PROVIDERS,{'gemini':answer}):
             self.assertEqual(self.invoke(candidates=rows)[0],'gemini')
 
+    def test_s714_local_endpoint_output_budget_reaches_only_the_local_call(self):
+        seen=[]
+        def answer(c,s,u,n):
+            seen.append(n);lp._LAST.model='m';lp._LAST.finish_reason='stop';return 'valid'
+        self.creds.update(vllm_url='http://localhost:8000',vllm_model='m',vllm_output_tokens=22000)
+        local=dict(self.records()[1],id='vllm',location='local',usable_input_tokens=30000)
+        with patch.dict(lp._PROVIDERS,{'vllm':answer,'anthropic':answer,'gemini':answer}):
+            provider,_=self.invoke(candidates=[local],pool='auto',privacy='LOCAL_ONLY',max_cost_usd=0,max_tokens=14000)
+            self.assertEqual(provider,'vllm')
+            self.assertEqual(self.invoke(max_tokens=100)[0],'gemini')
+            # capacity is checked against the raised budget, so a window too small for it skips local
+            small=dict(local,usable_input_tokens=20000)
+            with self.assertRaises(lp.ProviderError):
+                self.invoke(candidates=[small],pool='auto',privacy='LOCAL_ONLY',max_cost_usd=0,max_tokens=14000)
+        self.assertEqual(seen,[22000,100])
+
     def test_other_provider_effort_floor_does_not_eliminate_valid_local(self):
         self.creds.update(anthropic_effort='high',vllm_url='http://localhost:8000',vllm_model='m')
         rows=self.records()

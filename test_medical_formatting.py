@@ -190,6 +190,39 @@ class QualificationTests(unittest.TestCase):
             self.assertTrue(row['format_normalized'] and row['shape_valid'] and row['identity_valid'])
             self.assertFalse(row['raw_shape_valid'])
 
+    def test_s714_renewal_uses_the_local_endpoint_output_budget(self):
+        import llm_budget as budget
+        endpoint = {'url': 'http://192.168.100.11:8000', 'model': 'q', 'timeout': 1500}
+        for extra, want in (({}, 14000), ({'output_tokens': 22000}, 22000)):
+            record = dict(id='vllm', prompt_sha256=hashlib.sha256(medical.JUDGE_SYSTEM.encode()).hexdigest(),
+                          contract_sha256='contract')
+            route = {'local_endpoints': {'vllm': dict(endpoint, **extra)}, 'judge_evaluations': [record]}
+            case = dict(route='foundation:alopecia-brief', task='alopecia-brief', provider='vllm',
+                        expected_model='q', field='judge_evaluations', index=0, fixture_id='synthetic',
+                        case='synthetic', system=medical.JUDGE_SYSTEM, user=fixtures.task(), max_tokens=14000,
+                        old_record_sha256=hashlib.sha256(json.dumps(record, sort_keys=True).encode()).hexdigest())
+            with tempfile.TemporaryDirectory() as tmp:
+                p = Path(tmp)
+                (p/'creds').write_text('{}')
+                (p/'registry').write_text(json.dumps({'projects': {case['route']: route}}))
+                (p/'manifest').write_text(json.dumps([case]))
+                with patch.object(renewal,'CREDS',p/'creds'), patch.object(renewal,'REGISTRY',p/'registry'), \
+                     patch('capability_registry.contract_digest',return_value='contract'), \
+                     patch.object(budget,'resolve',return_value=({'caps_usd':{'per_session':10,'per_call':1}},'MacBook','unused')), \
+                     patch.object(budget,'session_spent',return_value=0), \
+                     patch.object(providers,'call',return_value=fixtures.brief()) as call, \
+                     patch.object(providers,'last_model',return_value='q'), \
+                     patch.object(providers,'last_finish_reason',return_value='stop'), \
+                     patch('capability_health.observe',return_value={'model':'q'}):
+                    providers._LAST.usage = {}
+                    renewal.run_provider(p/'manifest','vllm',p/'result','offline')
+                    self.assertEqual(call.call_args.kwargs['max_tokens'], want)
+                    self.assertEqual(call.call_args.args[3]['vllm_url'], endpoint['url'])
+                row, = json.loads((p/'result').read_text())
+                self.assertEqual(row['max_tokens'], 14000)      # the case (and its fixture id) is unchanged
+                self.assertEqual(row.get('output_limit'), want if extra else None)
+                self.assertFalse(row.get('error_type'), row.get('error'))
+
 
 if __name__ == '__main__':
     unittest.main()

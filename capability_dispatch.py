@@ -8,6 +8,7 @@ import sys
 import llm_providers as lp
 import llm_routing as routing
 import knowledge_freshness
+from capability_registry import endpoint_output_limit
 from capability_selection import select, NoEligibleModel
 
 
@@ -27,7 +28,7 @@ def plan(system, user, creds, *, candidates, capability, task, max_cost_usd,
         prepared = []
         for row in candidates:
             provider = row.get('id')
-            output_limit = max_tokens
+            output_limit = endpoint_output_limit(provider, creds, max_tokens)
             if provider not in allowed:
                 continue
             wire_system = knowledge_freshness.apply(system, lp.configured_model(provider, creds))
@@ -84,7 +85,8 @@ def dispatch(system, user, creds, *, candidates, capability, task, max_cost_usd,
                   reviewed_quality=chosen['quality'],
                   estimated_max_cost_usd=chosen['estimated_request_cost_usd'])
     try:
-        reply = lp.call(chosen['id'], system, user, creds, max_tokens=max_tokens, retries=0,
+        reply = lp.call(chosen['id'], system, user, creds,
+                        max_tokens=endpoint_output_limit(chosen['id'], creds, max_tokens), retries=0,
                         task=task, privacy=policy['privacy'], session_id=session_id, strict_accounting=True)
     except Exception as exc:
         routing.audit(task, chosen['id'], 'capability_call_failed', policy,

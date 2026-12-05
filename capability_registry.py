@@ -59,6 +59,8 @@ def local_endpoint_creds(route):
     the server a route's local records were qualified on, e.g. the alopecia
     brief's `vllm` is Qwen on CUMULUS2 while CUMULUS1's own `vllm` is GPT-OSS.
     The brief and the renewal both read it here, so they cannot disagree.
+    S714: an optional `output_tokens` gives that endpoint's model more output room
+    than the caller's max_tokens (see endpoint_output_limit).
     Anything malformed raises ValueError; absent means no override.
     """
     from urllib.parse import urlsplit
@@ -67,13 +69,30 @@ def local_endpoint_creds(route):
         raise ValueError('invalid local endpoints')
     out = {}
     for provider, e in spec.items():
-        if provider != 'vllm' or not isinstance(e, dict) or set(e) != {'url', 'model', 'timeout'}:
+        if (provider != 'vllm' or not isinstance(e, dict)
+                or not {'url', 'model', 'timeout'} <= set(e) <= {'url', 'model', 'timeout', 'output_tokens'}):
             raise ValueError('invalid local endpoint')
         url, model, timeout = e['url'], e['model'], e['timeout']
+        tokens = e.get('output_tokens', 1)
         parts = urlsplit(url) if isinstance(url, str) else None
         if (not parts or parts.scheme != 'http' or not parts.hostname or parts.path not in ('', '/')
                 or parts.query or parts.fragment or not isinstance(model, str) or not model.strip()
-                or type(timeout) not in (int, float) or not 0 < timeout <= 3600):
+                or type(timeout) not in (int, float) or not 0 < timeout <= 3600
+                or type(tokens) is not int or not 0 < tokens <= 65536):
             raise ValueError('invalid local endpoint')
         out.update({provider + '_url': url, provider + '_model': model, provider + '_timeout': timeout})
+        if 'output_tokens' in e:
+            out[provider + '_output_tokens'] = tokens
     return out
+
+
+def endpoint_output_limit(provider, creds, max_tokens):
+    """S714: the output budget for one call to `provider`.
+
+    A route's local endpoint may set `output_tokens` (local_endpoint_creds): the
+    alopecia brief's Qwen judge needed 18,753 tokens, mostly reasoning, to finish
+    the 58-item 12-04 week, over the council's 14,000. The call never gets less
+    than the caller asked, and every other provider gets exactly max_tokens.
+    """
+    room = creds.get(provider + '_output_tokens') if provider == 'vllm' else None
+    return max(max_tokens, room) if type(room) is int and room > 0 else max_tokens

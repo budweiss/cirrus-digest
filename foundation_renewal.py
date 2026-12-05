@@ -290,9 +290,14 @@ def run_provider(manifest_path, provider, out_path, session):
         private = provider in LOCAL
         if private:
             c["llm_privacy"] = "LOCAL_ONLY"
+        # S714: the same output budget the route's dispatch gives this provider (a local
+        # endpoint's `output_tokens`), so a renewal qualifies the call production makes
+        limit = C.endpoint_output_limit(provider, c, case["max_tokens"])
         row = dict(case, started_at=time.time())
+        if limit != case["max_tokens"]:
+            row["output_limit"] = limit
         try:
-            raw = L.call(provider, case["system"], case["user"], c, max_tokens=case["max_tokens"], retries=0,
+            raw = L.call(provider, case["system"], case["user"], c, max_tokens=limit, retries=0,
                          task=case["task"], session_id=session, privacy="LOCAL_ONLY" if private else None,
                          strict_accounting=True)
             health = H.observe(c, provider) if private else H.observe_cloud(c, provider)
