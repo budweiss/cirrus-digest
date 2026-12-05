@@ -18,7 +18,7 @@ class SupportTests(unittest.TestCase):
  def run_gate(self,d=None,reviewer=verdict,s=None,findings=None):
   return json.loads(S.verify(json.dumps(d or draft()),findings or {'q':[{'url':URL,'text':TEXT}]},'Compare official documentation',[],s if s is not None else state(),reviewer))
  def test_valid_claim_survives_with_exact_witness(self):
-  s=state();o=self.run_gate(s=s);self.assertEqual(o['comparison'][0]['status'],'supported');self.assertEqual(len(s['support_reviews'][0]['checks']),3)
+  s=state();o=self.run_gate(s=s);self.assertEqual(o['comparison'][0]['status'],'supported');self.assertEqual(len(s['support_reviews'][0]['checks']),4)
  def test_rejected_compound_claim_removed_not_just_labelled(self):
   d=draft();d['comparison'][0]['evidence'][0]['text']='MySQL, MariaDB and PostgreSQL are supported.'
   def reject(us):
@@ -68,6 +68,16 @@ class SupportTests(unittest.TestCase):
    self.run_gate(s=s,reviewer=counted,findings={'q':[{'url':URL,'text':TEXT+' Updated.'}]});self.assertEqual(len(calls),2)
  def test_never_promotes_unchecked(self):
   self.assertEqual(self.run_gate(draft('UNCHECKED'))['comparison'][0]['status'],'UNCHECKED')
+ def test_true_evidence_cannot_support_different_property(self):
+  def review(us):
+   r=verdict(us)
+   for c in r['checks']:
+    if c['id'].startswith('property-'):c.update(verdict='fail',reason='Claim is true but does not establish requirement.',witnesses=[])
+   return r
+  o=self.run_gate(reviewer=review)
+  self.assertEqual(o['comparison'][0]['status'],'UNCHECKED')
+  self.assertIn('local search',o['comparison'][0]['evidence'][0]['text'])
+  self.assertIn('No verified recommendation',o['recommendation'][0]['text'])
  def test_draft_remains_intact(self):
   d=draft();original=copy.deepcopy(d);self.run_gate(d);self.assertEqual(d,original)
 

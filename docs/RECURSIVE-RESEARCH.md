@@ -169,3 +169,11 @@ information misread as contradiction, secondary evidence and source prompt injec
 The exact prior live failure is also checked before a new live investigation. These
 controls improve measured source fidelity; they are not a guarantee of truth outside
 the evidence or a substitute for installation/performance/recovery tests.
+
+Real-packet qualification exposed stitched quotations (ellipses) that failed exact
+matching. The reviewer now selects only pre-extracted source passages through a
+constrained enum, with multiple passages allowed per source and exact membership
+still enforced. A separate property verdict checks the row conclusion itself, in
+addition to its evidence sentences. Thus a true sentence about manual backups
+cannot qualify an automatic-backup requirement. Review errors retain public-only
+response receipts for diagnosis and never silently become supported facts.
