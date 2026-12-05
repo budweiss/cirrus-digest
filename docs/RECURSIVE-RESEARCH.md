@@ -89,3 +89,20 @@ page fetches also have a thirty-second wall deadline.
 The initial live two-round test exposed this per-call planning-budget limit.
 Its failed receipt was retained, and the compact follow-up path was tested
 against the real reviewed route before deployment.
+
+## First public investigation repairs (S714)
+
+The offline knowledge-base investigation exposed opening-only excerpts that missed
+relevant sections of long pages, and high-effort synthesis exhausting 8,000 output
+tokens. Source excerpts now select a contiguous passage matching the query,
+retaining the 1,000-byte bound without inventing a summary. Reports compare at
+most two approaches at a time while preserving every hard requirement and placing
+remaining alternatives among follow-up gaps.
+
+Deeper synthesis requests 16,000 output tokens and a 300-second connection timeout.
+The existing reviewed model, system prompt, capacity/cost admission, $1 synthesis
+call gate and rejection of truncated output remain unchanged. Failed attempts are
+retained and billed calls remain in the same session ledger. A known timed-out
+request's conservative cost reserve can be retained in the checkpoint as
+`uncertain_cost_reserve_usd`; it is subtracted before assigning the model budget.
+The displayed ledger estimate does not include this separately labelled reserve.

@@ -7,6 +7,43 @@ UNCHECKED='## Comparison\n\n| Requirement | Option | Status | Evidence |\n|---|-
 CLEAR=UNCHECKED.replace('UNCHECKED |','supported |').replace('Missing source UNSOURCED', 'Source fact <https://example.org/source>')
 
 class DeepTests(unittest.TestCase):
+    def test_excerpt_finds_relevant_section_beyond_faq_opening(self):
+        body=('Community support and getting help. '*100 +
+              'Offline backup recovery permissions maintenance require local storage. '*12)
+        excerpt=D.relevant_excerpt(body,'offline backup recovery permissions maintenance')
+        self.assertIn('Offline backup recovery permissions maintenance',excerpt)
+        self.assertIn(excerpt,body)
+        self.assertLessEqual(len(excerpt.encode()),1000)
+
+    def test_excerpt_preserves_short_text_and_unicode_bound(self):
+        self.assertEqual(D.relevant_excerpt('Exact short source','source'),'Exact short source')
+        body=('évidence '*300)+'offline backup recovery'
+        excerpt=D.relevant_excerpt(body,'offline backup recovery')
+        self.assertIn('offline backup recovery',excerpt)
+        self.assertLessEqual(len(excerpt.encode()),1000)
+
+    def test_synthesis_headroom_keeps_requirements_and_restores_caller(self):
+        import research_task as R, llm_budget as B
+        state=D.new_state('Original public question',['Hard requirement'])
+        state['uncertain_cost_reserve_usd']=1.25
+        def synth(q,reqs,findings,creds):
+            self.assertIn('Original public question',q)
+            self.assertEqual(reqs,['Hard requirement'])
+            return R._council('unchanged system','evidence',creds,
+                              task='research:synthesise',max_tokens=8000)
+        import sys, types
+        with patch.dict(sys.modules, {'cirrus_daily':types.ModuleType('cirrus_daily')}), \
+             patch.object(R,'_creds',return_value={}), patch.object(B,'resolve',
+             return_value=({'caps_usd':{'per_session':50}},'test','/tmp/test-ledger')), \
+             patch.object(R,'synthesise',side_effect=synth), \
+             patch.object(R,'_council',return_value=({},'report')) as council:
+            with D.live_adapters(state) as adapters:
+                self.assertEqual(adapters[2](state['question'],state['requirements'],{}),'report')
+            self.assertEqual(council.call_args.kwargs['max_tokens'],16000)
+            self.assertEqual(council.call_args.args[2]['anthropic_timeout'],300)
+            self.assertAlmostEqual(council.call_args.args[2]['llm_budget']['per_session_usd'],48.60)
+            self.assertIs(R._council,council)
+
     def setup_adapters(self,state,report=UNCHECKED):
         calls={'plan':0,'gather':0,'synth':0}
         def plan(q,r):

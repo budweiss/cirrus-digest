@@ -27,6 +27,28 @@ def clipped(value, limit):
     return value.encode('utf-8')[:limit].decode('utf-8', errors='ignore')
 
 
+def relevant_excerpt(text, question, limit=1000):
+    """Select a contiguous query-relevant passage, without inventing a summary."""
+    if len(text.encode()) <= limit:
+        return text
+    ignored = set('what which where when does with from that these this their according official documentation supported support platforms knowledge base running'.split())
+    terms = set(re.findall(r'[a-z]{3,}', question.lower())) - ignored
+    def score(passage):
+        words = set(re.findall(r'[a-z]{3,}', passage.lower()))
+        return len(words & terms)
+    candidates = []
+    for start in range(0, len(text), 350):
+        if start:
+            boundary = text.find(' ', start)
+            if boundary < 0: continue
+            start = boundary + 1
+        passage = clipped(text[start:], limit)
+        if start + len(passage) < len(text) and ' ' in passage:
+            passage = passage.rsplit(' ', 1)[0]
+        candidates.append(passage)
+    return max(candidates, key=score) if candidates else clipped(text, limit)
+
+
 def question_key(text):
     return ' '.join(re.findall(r'\w+', text.lower()))
 
@@ -278,7 +300,7 @@ def live_adapters(state):
     if not 0 < state['budget_usd'] <= 50 or state.get('privacy')!='PUBLIC_ONLY':
         raise ValueError('invalid_public_research_budget')
     # Reserve the entire permitted search cost up front; no unbudgeted paid search fallback.
-    llm_cap=min(cfg['caps_usd']['per_session'],state['budget_usd']-state['max_searches']*SEARCH_USD)
+    llm_cap=min(cfg['caps_usd']['per_session'],state['budget_usd']-state['max_searches']*SEARCH_USD-state.get('uncertain_cost_reserve_usd',0))
     if llm_cap<=0: raise ValueError('budget_below_search_reserve')
     creds=dict(creds,llm_budget=dict(creds.get('llm_budget') or {},per_session_usd=llm_cap))
     original=ensemble.best_answer
@@ -319,10 +341,24 @@ def live_adapters(state):
             try:
                 with D.hard_deadline(30, 'deep_public_fetch'):
                     final,body=public_page(url)
-                if body:docs.append(K.fetched_source(final,body))
+                if body:docs.append(K.fetched_source(final,relevant_excerpt(body,q)))
             except Exception:continue
         return docs,None if docs else 'no_public_pages_retrieved'
-    def synthesise(q,reqs,findings):return R.synthesise(q,reqs,findings,creds)[1]
+    def synthesise(q,reqs,findings):
+        # Keep broad briefs inside the reviewed output bound without raising it.
+        concise = ('\nReporting scope: compare at most two concrete approaches. Keep prose '
+                   'concise and each comparison cell under 45 words. Cover every hard '
+                   'requirement, preserve required sections and citations, and put '
+                   'remaining alternatives or missing evidence in unchecked angles.')
+        # High-effort synthesis needs reasoning headroom on real evidence. The
+        # existing admission still checks capacity, estimated cost and truncation.
+        original_council=R._council
+        def with_headroom(system,user,creds,task,max_tokens=6000):
+            return original_council(system,user,dict(creds,anthropic_timeout=300),task,
+                max_tokens=16000 if task=='research:synthesise' else max_tokens)
+        R._council=with_headroom
+        try:return R.synthesise(q+concise,reqs,findings,creds)[1]
+        finally:R._council=original_council
     try:yield plan,gather,synthesise,lambda:B.session_spent(state['session'],ledger) or 0.
     finally:ensemble.best_answer=original
 
