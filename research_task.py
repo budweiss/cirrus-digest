@@ -107,6 +107,14 @@ def decompose(question, requirements, creds):
             'Eligibility and participation requirements are the same search topic; never request them again in '
             'an outcomes question. An outcomes question asks only for measured participation or outcomes, not '
             'participation requirements. Keep different programs distinct and preserve every hard constraint.'
+            '\nBuild questions by the primary documents they retrieve, not by individual requirements. '
+            'One deployment/data-architecture question must cover platform, offline operation, hosting and '
+            'data location together; do not split offline support from cloud storage/privacy. One primary-study '
+            'question must cover whether studies exist and their methods, samples and measured outcomes together; '
+            'do not split study discovery, methodology and results. Cover each requirement inside its owning '
+            'question. For each proposed pair, if the same primary documents would answer both, merge them '
+            "before emitting JSON. Preserve the brief's audience and constraints without adding a separate "
+            'question just to restate a constraint.'
         ) % MAX_SUBQ
     )
     sys_p += " Set success_looks_like to this exact application acceptance rule: " + json.dumps(PLANNING_SUCCESS)
@@ -326,6 +334,20 @@ def synthesise(question, requirements, findings, creds):
             'limitation. Check the final answer for these contradictions before returning it.'
             ' Keep each stated requirement separate and preserve its meaning. Distinguish instructions governing your answer from empirical claims about a candidate: audit a no-invented-evidence requirement by whether this answer invents evidence; do not merge it with whether effectiveness is established. Unknown effectiveness stays UNCHECKED in a separate entry. List the supplied URL again when repeating a sourced fact in the counterargument; keep conditional reasoning explicitly conditional.'
             '\nTransport schema (mandatory): return one JSON object, optionally enclosed in a single json code fence, with exactly these keys: comparison, recommendation, counterargument, WHAT I DID NOT CHECK. comparison is a nonempty array of objects with exactly requirement (string), option (string), status (supported, contradicted or UNCHECKED), evidence (nonempty array of claims). recommendation and counterargument are arrays of EXACTLY ONE claim each: choose one option (or explicitly no good option found) and give only the single strongest argument against it, not a list of objections. WHAT I DID NOT CHECK is a nonempty array of claims. A claim has exactly text (nonempty plain text string, no URLs or newlines) and sources (array of exact source URLs supplied in INPUT, or [] when unsourced). Do not embed citations or Markdown in text. Every item in sources must be a supplied URL; never invent one. Put no prose outside this object. The application renders this into Markdown and attaches these sources, or the literal label UNSOURCED when sources is empty, to every sentence. Empty sources explicitly labels a claim UNSOURCED, including statements about the brief, your own method, missing retrieval and answer compliance. Use a separate comparison row for each requirement and option. Keep status free of explanation and put reasoning in evidence. Preserve uncertainty; source lists do not turn an inference into a source fact. For answer instructions, such as no invented evidence, compare the answer itself, not candidate effectiveness. When evidence is absent, mark empirical requirements UNCHECKED and state no good option found rather than invent facts. WHAT I DID NOT CHECK must be the final section in the rendered report.'
+            '\nBefore serializing comparison, classify every requirement as either an instruction governing this '
+            'answer or an empirical property of an option. For an answer instruction, set option to This answer '
+            'and audit what this answer actually does: no invented evidence is supported when this answer '
+            'fabricates no evidence, even when no studies were retrieved. Give that audit its own row with '
+            'sources []. Separately include a row for the effectiveness or other empirical question in the '
+            'brief; if evidence is absent its status is UNCHECKED. Never use unknown effectiveness as the '
+            'reason for the status of an answer-integrity instruction. Verify these two different rows exist '
+            'when the brief asks an empirical question and imposes a no-invented-evidence instruction. '
+            'Keep source URLs exclusively in sources arrays, never in text strings. '
+            'A supported status must establish the property named in the row label itself; evidence for a '
+            'different property cannot support it. If you include a documented downside as an additional '
+            'comparison row, label it with the property actually documented. For example, evidence that '
+            'backups must be manual supports a Manual backups row, not an Automatic backup row. A lack '
+            'of documentation about automatic backups supports no conclusion about whether they exist.'
         )
     )
     usr = (f"BRIEF\n{question}\n\nREQUIREMENTS\n{reqs}\n\nEVIDENCE\n"
