@@ -405,6 +405,15 @@ def live_adapters(state):
                     report=R.synthesise(q+concise,reqs,findings,creds)[1]
                     if state.get('synthesis_receipts'):
                         state['synthesis_receipts'][-1]['format_valid']=True
+                        # Validate shape first, then independently test source entailment.
+                        # Draft receipts remain intact; only checked claims reach reports,
+                        # progress detection, follow-up planning and stop decisions.
+                        import research_support as support
+                        raw=state['synthesis_receipts'][-1]['raw']
+                        checked=support.verify(raw,findings,q,reqs,state)
+                        report=R.render_synthesis(checked,json.dumps(findings))
+                    else:
+                        raise ValueError('missing draft receipt for source review')
                     return report
                 except ValueError as exc:
                     if (str(exc)!='invalid research synthesis citation structure' or attempt

@@ -137,3 +137,35 @@ only after an actually received invalid planning response. Admission or transpor
 failures without such a response do not retry. The correction preserves the
 original requirements, fits the existing input/cost allowance, and must pass the
 same validator. All failed runs remain charged against the original $50 cap.
+
+## Source support is checked before publication (S714)
+
+The public recursive CLI now checks every comparison evidence claim and sourced
+prose claim after the unchanged draft-format validation and before publishing the
+assessment or using it for progress, follow-ups or stopping. `research_support.py`
+uses an independent local Qwen3.8-27B-FP8 reviewer on CUMULUS2, orchestrated from
+CUMULUS1; this is separate from Claude drafting. It verifies complete claim meaning,
+entity/version/qualifiers, each cited excerpt, and the row requirement/status.
+Official/primary-document requests reject secondary summaries as support. Every
+passing claim requires an exact supporting witness from every cited source,
+mechanically matched to the actual excerpt supplied to the drafter. Witness presence
+alone is insufficient: the semantic reviewer must also pass. Only checked rows
+can remain supported or contradicted; UNCHECKED rows are never promoted by the gate.
+
+Rejected factual text is removed from the displayed assessment, its row becomes
+UNCHECKED, and a specific evidence follow-up is added. Any rejected comparison row
+withholds the recommendation. Missing text, malformed checks, wrong model identity,
+truncation, unavailable reviewer, or ambiguity all withhold support. Drafts and
+per-claim verdicts/witnesses remain in the public checkpoint for audit. Exact-input
+checks are cached with source text, claim, requirement/status, policy hash and model;
+changed inputs are checked again. No cloud fallback, new paid reviewer, service or
+schedule is introduced. Source checks are confined to the opt-in recursive workflow;
+existing reviewed foundation contracts and approval gates are unchanged.
+
+An independent model is still fallible. Qualification includes true positives and
+adversarial false claims, including PostgreSQL, backup automation overreach,
+wrong-entity citations, missing compound-claim details, irrelevant sources, missing
+information misread as contradiction, secondary evidence and source prompt injection.
+The exact prior live failure is also checked before a new live investigation. These
+controls improve measured source fidelity; they are not a guarantee of truth outside
+the evidence or a substitute for installation/performance/recovery tests.

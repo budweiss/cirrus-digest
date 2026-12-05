@@ -36,7 +36,9 @@ class DeepTests(unittest.TestCase):
              patch.object(R,'_creds',return_value={}), patch.object(B,'resolve',
              return_value=({'caps_usd':{'per_session':50}},'test','/tmp/test-ledger')), \
              patch.object(R,'synthesise',side_effect=synth), \
-             patch.object(R,'_council',return_value=({},'report')) as council:
+             patch.object(R,'_council',return_value=({},'report')) as council, \
+             patch('research_support.verify',return_value='checked'), \
+             patch.object(R,'render_synthesis',return_value='report'):
             with D.live_adapters(state) as adapters:
                 self.assertEqual(adapters[2](state['question'],state['requirements'],{}),'report')
             self.assertEqual(council.call_args.kwargs['max_tokens'],32000)
@@ -67,11 +69,15 @@ class DeepTests(unittest.TestCase):
         def synth(q,reqs,findings,creds):
             seen.append(q)
             if len(seen)==1:raise ValueError('invalid research synthesis citation structure')
+            R._council('system','evidence',creds,task='research:synthesise')
             return {},'valid report'
         with patch.dict(sys.modules,{'cirrus_daily':types.ModuleType('cirrus_daily')}), \
              patch.object(R,'_creds',return_value={}), \
              patch.object(B,'resolve',return_value=({'caps_usd':{'per_session':50}},'test','/tmp/test-ledger')), \
-             patch.object(R,'synthesise',side_effect=synth):
+             patch.object(R,'synthesise',side_effect=synth), \
+             patch.object(R,'_council',return_value=({},'raw')), \
+             patch('research_support.verify',return_value='checked'), \
+             patch.object(R,'render_synthesis',return_value='valid report'):
             with D.live_adapters(state) as a:
                 self.assertEqual(a[2]('Public question',['Constraint'],{}),'valid report')
             self.assertEqual(state['format_repair_attempts'],1)

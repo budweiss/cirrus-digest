@@ -1,0 +1,95 @@
+import copy,json,unittest
+from unittest.mock import patch
+import research_support as S
+
+URL='https://example.org/docs'
+TEXT='The server supports local search. It requires MySQL or MariaDB.'
+def draft(status='supported'):
+ c={'text':'The server supports local search.','sources':[URL]}
+ return {'comparison':[{'requirement':'Local search','option':'Server','status':status,'evidence':[c]}],
+ 'recommendation':[copy.deepcopy(c)],'counterargument':[copy.deepcopy(c)],
+ 'WHAT I DID NOT CHECK':[{'text':'Performance has not been checked.','sources':[]}]}
+def state():return {'rounds':[{}]}
+def verdict(units):
+ return {'model':S.MODEL,'host':'cumulus2','policy_sha256':S.POLICY_HASH,'checks':[
+ {'id':u['id'],'verdict':'pass','reason':'Explicitly established in source.','witnesses':[{'url':d['url'],'quote':'The server supports local search.'} for d in u['sources']]} for u in units]}
+
+class SupportTests(unittest.TestCase):
+ def run_gate(self,d=None,reviewer=verdict,s=None,findings=None):
+  return json.loads(S.verify(json.dumps(d or draft()),findings or {'q':[{'url':URL,'text':TEXT}]},'Compare official documentation',[],s if s is not None else state(),reviewer))
+ def test_valid_claim_survives_with_exact_witness(self):
+  s=state();o=self.run_gate(s=s);self.assertEqual(o['comparison'][0]['status'],'supported');self.assertEqual(len(s['support_reviews'][0]['checks']),3)
+ def test_rejected_compound_claim_removed_not_just_labelled(self):
+  d=draft();d['comparison'][0]['evidence'][0]['text']='MySQL, MariaDB and PostgreSQL are supported.'
+  def reject(us):
+   r=verdict(us)
+   for c in r['checks']:c.update(verdict='fail',reason='Invented PostgreSQL support.',witnesses=[])
+   return r
+  o=self.run_gate(d,reviewer=reject);self.assertEqual(o['comparison'][0]['status'],'UNCHECKED');self.assertNotIn('PostgreSQL',json.dumps(o));self.assertIn('No verified recommendation',o['recommendation'][0]['text'])
+ def test_irrelevant_or_fabricated_witness_fails_closed(self):
+  def forged(us):
+   r=verdict(us);r['checks'][0]['witnesses'][0]['quote']='PostgreSQL is supported.';return r
+  self.assertEqual(self.run_gate(reviewer=forged)['comparison'][0]['status'],'UNCHECKED')
+ def test_missing_duplicate_or_extra_units_fail_closed(self):
+  for change in [lambda r:r['checks'].pop(),lambda r:r['checks'].append(r['checks'][0]),lambda r:r['checks'][1].update(id=r['checks'][0]['id'])]:
+   def bad(us):
+    r=verdict(us);change(r);return r
+   self.assertEqual(self.run_gate(reviewer=bad)['comparison'][0]['status'],'UNCHECKED')
+ def test_wrong_model_host_or_policy_cannot_pass(self):
+  for key in ('model','host','policy_sha256'):
+   def bad(us):r=verdict(us);r[key]='wrong';return r
+   self.assertEqual(self.run_gate(reviewer=bad)['comparison'][0]['status'],'UNCHECKED')
+ def test_no_source_cannot_support_self_audit(self):
+  d=draft();d['comparison'][0]['option']='This answer';d['comparison'][0]['evidence'][0]['sources']=[]
+  self.assertEqual(self.run_gate(d)['comparison'][0]['status'],'UNCHECKED')
+ def test_every_source_requires_its_own_witness(self):
+  d=draft();d['comparison'][0]['evidence'][0]['sources'].append('https://example.org/other')
+  def partial(us):
+   r=verdict(us);r['checks'][0]['witnesses']=r['checks'][0]['witnesses'][:1];return r
+  f={'q':[{'url':URL,'text':TEXT},{'url':'https://example.org/other','text':TEXT}]}
+  self.assertEqual(self.run_gate(d,reviewer=partial,findings=f)['comparison'][0]['status'],'UNCHECKED')
+ def test_requirement_and_primary_constraint_reach_reviewer(self):
+  def review(us):
+   self.assertEqual(us[0]['requirement'],'Local search');self.assertTrue(us[0]['primary_only']);return verdict(us)
+  self.run_gate(reviewer=review)
+ def test_uncertain_or_transport_failure_withholds(self):
+  def unsure(us):
+   r=verdict(us)
+   for c in r['checks']:c.update(verdict='unsure',witnesses=[])
+   return r
+  def unavailable(us):raise TimeoutError()
+  for reviewer in (unsure,unavailable):self.assertEqual(self.run_gate(reviewer=reviewer)['comparison'][0]['status'],'UNCHECKED')
+ def test_cache_binds_claim_source_and_policy(self):
+  s=state()
+  with patch.object(S,'local_batch'):
+   calls=[]
+   def counted(us):calls.append(us);return verdict(us)
+   self.run_gate(s=s,reviewer=counted);self.run_gate(s=s,reviewer=counted);self.assertEqual(len(calls),1)
+   self.run_gate(s=s,reviewer=counted,findings={'q':[{'url':URL,'text':TEXT+' Updated.'}]});self.assertEqual(len(calls),2)
+ def test_never_promotes_unchecked(self):
+  self.assertEqual(self.run_gate(draft('UNCHECKED'))['comparison'][0]['status'],'UNCHECKED')
+ def test_draft_remains_intact(self):
+  d=draft();original=copy.deepcopy(d);self.run_gate(d);self.assertEqual(d,original)
+
+class IntegrationTests(unittest.TestCase):
+ def test_real_renderer_and_deep_adapter_never_publish_rejected_claim(self):
+  import sys,types,research_deep as D,research_task as R,llm_budget as B
+  raw=draft();raw['comparison'][0]['evidence'][0]['text']='PostgreSQL is supported.'
+  def reject(us):
+   r=verdict(us)
+   for c in r['checks']:c.update(verdict='fail',reason='Not established by provided source.',witnesses=[])
+   return r
+  s=D.new_state('Compare official documentation',['Local search']);s['rounds']=[{}]
+  with patch.dict(sys.modules,{'cirrus_daily':types.ModuleType('cirrus_daily')}), \
+       patch.object(R,'_creds',return_value={}),patch.object(B,'resolve',return_value=({'caps_usd':{'per_session':50}},'test','/tmp/ledger')), \
+       patch.object(R,'_council',return_value=({},json.dumps(raw))),patch.object(S,'local_batch',side_effect=reject):
+   with D.live_adapters(s) as adapters:
+    report=adapters[2](s['question'],s['requirements'],{'q':[{'url':URL,'text':TEXT}]})
+  self.assertNotIn('PostgreSQL',report);self.assertIn('| UNCHECKED |',report)
+  self.assertIn('No verified recommendation',report)
+  self.assertFalse(D.requirements_assessed(report,['Local search']))
+  self.assertFalse(D.comparison_keys(report,{'supported','contradicted'}))
+  self.assertIn('PostgreSQL',s['synthesis_receipts'][0]['raw'])
+  self.assertEqual(len(s['support_reviews']),1)
+
+if __name__=='__main__':unittest.main()
