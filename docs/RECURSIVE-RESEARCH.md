@@ -220,3 +220,12 @@ AI-answer quotation passed a licensing/hosting inference: licensed does not mean
 cloud-only, and self-hosted does not imply free. Missing witness votes fail closed.
 The exact old witness and whole row are retained as regression fixtures; true
 positive and explicit-negative controls must still pass.
+
+The final content audit of another live run caught an unsupported manual-backup-
+habits/data-loss inference. An extra deterministic rejection guard now holds
+authored causal/evaluative additions (including risk, implication, and required
+manual intervention) unless the whole assertion is verbatim in a selected passage.
+This guard never approves a claim; source authority and both semantic reviews still
+apply. A genuine source-stated risk survives. The guard may conservatively withhold
+a reasonable inference, rather than present that interpretation as a sourced fact.
+Generated property hypotheses retain their existing independent semantic checks.

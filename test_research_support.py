@@ -104,6 +104,25 @@ class SupportTests(unittest.TestCase):
  def test_future_section_after_current_evidence_does_not_poison_it(self):
   f={'q':[{'url':URL,'text':TEXT+' Planned features include: extra plugins.'}]}
   self.assertEqual(self.run_gate(findings=f)['comparison'][0]['status'],'supported')
+ def test_unsupported_risk_and_default_granularity_inferences_withheld(self):
+  for claim in ('Backup commands require manual intervention.',
+                'Backup commands exist, so a small team without disciplined manual habits risks data loss.',
+                'A default admin account is shown, indicating auth with limited granularity.'):
+   d=draft();d['counterargument'][0]['text']=claim;s=state();o=self.run_gate(d,s=s)
+   self.assertNotIn(claim,json.dumps(o));self.assertTrue(s['source_safeguards'])
+   self.assertEqual(o['comparison'][0]['status'],'supported')
+ def test_literal_risk_statement_still_requires_and_can_pass_semantic_review(self):
+  claim='Disabling authentication risks unauthorized access.'
+  u={'claim':claim};c={'witnesses':[{'url':URL,'quote':claim}]}
+  self.assertFalse(S.inferred_claim_without_literal_witness(u,c))
+  d=draft();d['counterargument'][0]['text']=claim
+  def accept(us):
+   r=verdict(us)
+   for v in r['checks']:
+    if v['id']=='counterargument-0':v['witnesses']=[{'url':URL,'quote':claim}]
+   return r
+  o=self.run_gate(d,reviewer=accept,findings={'q':[{'url':URL,'text':TEXT+' '+claim}]})
+  self.assertEqual(o['counterargument'][0]['text'],claim)
  def test_never_promotes_unchecked(self):
   self.assertEqual(self.run_gate(draft('UNCHECKED'))['comparison'][0]['status'],'UNCHECKED')
  def test_true_evidence_cannot_support_different_property(self):
