@@ -73,6 +73,15 @@ class SupportTests(unittest.TestCase):
    def counted(us):calls.append(us);return verdict(us)
    self.run_gate(s=s,reviewer=counted);self.run_gate(s=s,reviewer=counted);self.assertEqual(len(calls),1)
    self.run_gate(s=s,reviewer=counted,findings={'q':[{'url':URL,'text':TEXT+' Updated.'}]});self.assertEqual(len(calls),2)
+ def test_task_constraints_reach_every_unit_and_invalidate_cache(self):
+  seen=[];s=state()
+  def review(us):seen.extend(copy.deepcopy(us));return verdict(us)
+  args=(json.dumps(draft()),{'q':[{'url':URL,'text':TEXT}]})
+  S.verify(*args,'Offline only',['No internet'],s,review)
+  count=len(seen);self.assertGreater(count,0)
+  self.assertTrue(all(u['task_context']=={'question':'Offline only','requirements':['No internet']} for u in seen))
+  S.verify(*args,'Online allowed',['Internet available'],s,review)
+  self.assertGreater(len(seen),count)
  def test_never_promotes_unchecked(self):
   self.assertEqual(self.run_gate(draft('UNCHECKED'))['comparison'][0]['status'],'UNCHECKED')
  def test_true_evidence_cannot_support_different_property(self):
@@ -100,12 +109,12 @@ class AuthorityTests(unittest.TestCase):
  def test_primary_source_still_needs_semantic_pass(self):
   u={'id':'u','claim':'Local search works','requirement':'Local search','option':'Server',
      'row_status':'supported','primary_only':True,'sources':[{'url':URL,'text':TEXT}]}
-  checks={'checks':[{'id':'u','verdict':'fail','reason':'Fact not established.','witnesses':[]}]}
+  checks={'checks':[{'id':'u','verdict':'fail','reason':'Fact not established.','witnesses_by_source':{}}]}
   with patch.dict(S._AUTHORITY_CACHE,{},clear=True),patch.object(S.socket,'gethostname',return_value='cumulus1'), \
        patch.object(S,'model_json',side_effect=[{'sources':[{'id':'0','role':'primary','reason':'Official project docs.'}]},checks]) as model:
    result=S.local_batch([u]);self.assertEqual(result['checks'][0]['verdict'],'fail');self.assertEqual(model.call_count,2)
-   witness=model.call_args.args[2]['properties']['checks']['items']['anyOf'][0]['properties']['witnesses']['items']['anyOf'][0]
-   self.assertEqual(witness['properties']['url']['const'],URL)
+   witness=model.call_args.args[2]['properties']['checks']['items']['anyOf'][0]['properties']['witnesses_by_source']
+   self.assertEqual(witness['required'],[URL]);self.assertEqual(witness['properties'][URL]['minItems'],1)
  def test_missing_authority_result_cannot_pass(self):
   u={'id':'u','claim':'Claim','requirement':'R','option':'Server','row_status':'supported','primary_only':True,'sources':[{'url':URL,'text':TEXT}]}
   with patch.dict(S._AUTHORITY_CACHE,{},clear=True),patch.object(S.socket,'gethostname',return_value='cumulus1'), \
