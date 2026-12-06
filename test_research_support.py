@@ -117,12 +117,24 @@ class AuthorityTests(unittest.TestCase):
  def test_primary_source_still_needs_semantic_pass(self):
   u={'id':'u','claim':'Local search works','requirement':'Local search','option':'Server',
      'row_status':'supported','primary_only':True,'sources':[{'url':URL,'text':TEXT}]}
-  checks={'checks':[{'id':'u','verdict':'fail','reason':'Fact not established.','witnesses_by_source':{}}]}
+  checks={'checks':[{'id':'u','relation':'insufficient','reason':'Fact not established.','witnesses_by_source':{}}]}
   with patch.dict(S._AUTHORITY_CACHE,{},clear=True),patch.object(S.socket,'gethostname',return_value='cumulus1'), \
        patch.object(S,'model_json',side_effect=[{'sources':[{'id':'0','role':'primary','reason':'Official project docs.'}]},checks]) as model:
-   result=S.local_batch([u]);self.assertEqual(result['checks'][0]['verdict'],'fail');self.assertEqual(model.call_count,2)
+   result=S.local_batch([u]);self.assertEqual(result['checks'][0]['verdict'],'unsure');self.assertEqual(model.call_count,2)
+   payload=model.call_args.args[1]['units'][0];self.assertNotIn('row_status',payload);self.assertNotIn('claim',payload);self.assertIn('hypothesis',payload)
    witness=model.call_args.args[2]['properties']['checks']['items']['anyOf'][0]['properties']['witnesses_by_source']
    self.assertEqual(witness['required'],[URL]);self.assertEqual(witness['properties'][URL]['minItems'],1)
+ def test_neutral_relation_is_compared_to_hidden_author_status(self):
+  u={'id':'property-0','claim':'Server does not satisfy local search','requirement':'Local search',
+     'option':'Server','row_status':'contradicted','primary_only':False,'sources':[{'url':URL,'text':TEXT}]}
+  for relation,expected in [('entails','fail'),('contradicts','pass'),('insufficient','unsure')]:
+   reply={'checks':[{'id':'property-0','relation':relation,'reason':'Evidence relationship.',
+       'witnesses_by_source':{} if relation=='insufficient' else {URL:['The server supports local search.']}}]}
+   with patch.object(S.socket,'gethostname',return_value='cumulus1'),patch.object(S,'classify_authority',return_value=[]),patch.object(S,'model_json',return_value=reply) as model:
+    result=S.local_batch([u]);self.assertEqual(result['checks'][0]['verdict'],expected)
+    shown=model.call_args.args[1]['units'][0]
+    self.assertNotIn('row_status',shown);self.assertNotIn('claim',shown)
+    self.assertEqual(shown['hypothesis'],'Server satisfies this requirement: Local search')
  def test_missing_authority_result_cannot_pass(self):
   u={'id':'u','claim':'Claim','requirement':'R','option':'Server','row_status':'supported','primary_only':True,'sources':[{'url':URL,'text':TEXT}]}
   with patch.dict(S._AUTHORITY_CACHE,{},clear=True),patch.object(S.socket,'gethostname',return_value='cumulus1'), \

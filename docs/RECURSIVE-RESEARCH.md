@@ -189,3 +189,13 @@ Witness choices are also bound to their own source URL to prevent cross-source
 quotation mismatches. Model self-approval rows labelled This answer are omitted:
 they are neither product facts nor sensible public research targets. The gate never
 uses a model's self-certification as evidence that the answer is accurate.
+
+Each check receives the original question and requirements, so a short table label
+cannot drop an offline or other hard constraint. Explicit conjunctions and lists
+also receive individual component checks; all must pass before the whole row can
+be supported. The semantic reviewer never sees the author's proposed row status:
+it classifies a neutral hypothesis as entailed, contradicted, or insufficient.
+Code compares that independent relationship with the proposed status afterward.
+Unconfirmed offline editing therefore remains unresolved, rather than becoming
+an unsupported negative finding. Evidence passages are required separately for
+every cited URL on a substantive decision, and still undergo exact-text checks.
