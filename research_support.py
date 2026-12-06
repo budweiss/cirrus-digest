@@ -25,7 +25,14 @@ source. A compound claim with one invented detail fails. Match the exact entity,
 version, conditions, scope and qualifiers. A source mentioning a topic is not support.
 If row_status is supported, the excerpts must also establish that option satisfies
 the property in requirement. If contradicted, they must explicitly establish its
-negation. Missing documentation does not contradict a property. UNCHECKED never
+negation. A requirement containing AND is a conjunction: independently establish every part,
+not just a nearby feature. Backup destinations or sync/export features do NOT establish
+recovery/restore procedures. A backup-and-recovery requirement needs BOTH backup and
+restore evidence. A feature list is not operational instructions. Background workers
+handling maintenance do NOT document operator maintenance procedures. Built-in search
+without external services supports only the search feature, not an entire air-gapped
+deployment, external-account independence, or reliable multi-user operation.
+Missing documentation does not contradict a property. UNCHECKED never
 waives claim accuracy. Running offline does not establish no cloud account or no
 external dependencies. Manual command-line backups do not imply automation is
 impossible or someone must remember to run them. Do not turn community questions,
