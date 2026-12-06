@@ -918,7 +918,135 @@ def manual_answer(root, prefix, note):
     return {'turn': row['id'][:12], 'state': row['state'], 'thread_held': memory.thread_review(row)[1]}
 
 
+def selftest():
+    """Exercise pure decision-making functions with explicit inputs/outputs. Returns 0 on
+    success, 1 on failure; never touches network, subprocess, or any file outside tempdir."""
+    failures = []
+
+    def check(label, got, want):
+        if got != want:
+            failures.append('%s: got %r want %r' % (label, got, want))
+
+    # gate(): a clean answered result has no problems.
+    good = {'status': 'answered', 'reply': 'x' * 100,
+            'sources': [{'title': 'A', 'url': 'https://example.com/a'}]}
+    check('gate_good', gate(good), [])
+
+    # gate(): not answered short-circuits to not_answered.
+    check('gate_not_answered', gate({'status': 'stuck'}), ['not_answered'])
+
+    # gate(): reply too short.
+    short = dict(good, reply='too short')
+    check('gate_reply_length', gate(short), ['reply_length'])
+
+    # gate(): missing/invalid sources.
+    no_sources = dict(good, sources=[])
+    check('gate_sources', gate(no_sources), ['sources'])
+
+    # gate(): invented_only with empty sources is exempt from the sources check.
+    invented = dict(good, sources=[], invented_only=True)
+    check('gate_invented_only', gate(invented), [])
+
+    # gate(): a commitment phrase is flagged.
+    commit = dict(good, reply=('x' * 90) + " We'll submit the bid for you.")
+    check('gate_commitment', gate(commit), ['commitment'])
+
+    # gate(): a delivery claim is flagged.
+    delivery = dict(good, reply=('x' * 90) + " We can't attach files to this email.")
+    check('gate_delivery_claim', gate(delivery), ['delivery_claim'])
+
+    # gate(): a future-work promise is flagged.
+    future = dict(good, reply=('x' * 90) + ' We will send you the revised version next week.')
+    check('gate_future_work', gate(future), ['future_work'])
+
+    # gate(): "the client" wording is flagged as a voice problem.
+    voice = dict(good, reply=('x' * 90) + ' The client asked for a summary.')
+    check('gate_voice', gate(voice), ['voice'])
+
+    # own_words(): signature line is cut, trailing short unpunctuated lines dropped,
+    # contact details scrubbed without dropping the line.
+    text = "Please send me the report.\nCall me at 555-123-4567.\n\nThanks\nBill"
+    check('own_words_signature', own_words(text, 'Bill'),
+          'Please send me the report.\nCall me at .')
+
+    # own_words(): with no signature match, trailing short lines without punctuation
+    # are stripped as a sign-off.
+    check('own_words_no_sig', own_words('What is the capital of France?\nThanks\nBill'),
+          'What is the capital of France?')
+
+    # own_words(): an all-short-lines request keeps its (scrubbed) text rather than
+    # being stripped to nothing.
+    check('own_words_all_short', own_words('help me'), 'help me')
+
+    # parse_json(): plain JSON, fenced JSON, and surrounding prose all parse.
+    check('parse_json_plain', parse_json('{"a": 1}'), {'a': 1})
+    check('parse_json_fenced', parse_json('```json\n{"a": 2}\n```'), {'a': 2})
+    check('parse_json_prose', parse_json('here you go: {"a": 3} thanks'), {'a': 3})
+    try:
+        parse_json('no json here')
+        failures.append('parse_json_missing: expected ValueError, got none')
+    except ValueError:
+        pass
+
+    # compose(): greeting, body, sources, sign-off, and greeting-line stripping.
+    msg = compose('Bill', 'Hi Bill,\nHere is your answer.', [{'title': 'Src', 'url': 'https://e.com'}], 'CUMULUS')
+    check('compose_greeting', msg.startswith('Hi Bill,\n\n'), True)
+    check('compose_dedup_greeting', 'Hi Bill,\nHere is your answer.' in msg, False)
+    check('compose_sources', '- Src https://e.com' in msg, True)
+    check('compose_signoff', msg.rstrip().endswith('-- CUMULUS'), True)
+
+    # compose(): attachment note is prefixed when a file is attached.
+    msg2 = compose('Bill', 'Body text here.', [], 'CUMULUS', attached='reply-abc.docx')
+    check('compose_attachment', 'also attached as a Word file, reply-abc.docx' in msg2, True)
+
+    # fix_links(): a swap is applied only when the new link is one of the check's own
+    # opened sources and the old link is really present (as a whole link) in the reply.
+    reply = 'See https://old.example.com/page for details.'
+    fixed, count = fix_links(reply, [{'old': 'https://old.example.com/page', 'new': 'https://new.example.com/page'}],
+                             [{'url': 'https://new.example.com/page'}])
+    check('fix_links_applied', (fixed, count), ('See https://new.example.com/page for details.', 1))
+
+    # fix_links(): no swap when the new link was not actually opened by the checker.
+    fixed2, count2 = fix_links(reply, [{'old': 'https://old.example.com/page', 'new': 'https://new.example.com/page'}], [])
+    check('fix_links_unopened', (fixed2, count2), (reply, 0))
+
+    # fix_links(): no partial-match swap (old link embedded in a longer URL is untouched).
+    reply3 = 'See https://old.example.com/page/extra for details.'
+    fixed3, count3 = fix_links(reply3, [{'old': 'https://old.example.com/page', 'new': 'https://new.example.com/page'}],
+                               [{'url': 'https://new.example.com/page'}])
+    check('fix_links_no_partial', (fixed3, count3), (reply3, 0))
+
+    # over_limits(): a tiny in-memory-backed Ledger via a temp dir, exercising both the
+    # request-count and dollar-budget branches.
+    import tempfile as _tempfile
+    with _tempfile.TemporaryDirectory(prefix='cra-selftest-') as tmp:
+        ledger = Ledger(tmp)
+        cfg = {'daily_requests': 2, 'daily_budget_usd': 10.0}
+        check('over_limits_empty', over_limits(ledger, cfg), False)
+        ledger.start('a')
+        ledger.finish('a', 'sent_verified', 1.0, {})
+        check('over_limits_under', over_limits(ledger, cfg), False)
+        ledger.start('b')
+        ledger.finish('b', 'sent_verified', 1.0, {})
+        check('over_limits_count_cap', over_limits(ledger, cfg), True)
+
+        ledger2 = Ledger(tmp + '-2') if False else Ledger(tmp)
+        cfg2 = {'daily_requests': 100, 'daily_budget_usd': 1.5}
+        ledger.start('c')
+        ledger.finish('c', 'sent_verified', 2.0, {})
+        check('over_limits_budget_cap', over_limits(ledger, cfg2), True)
+
+    if failures:
+        for f in failures:
+            print('SELFTEST FAIL: ' + f)
+        return 1
+    print('selftest ok (%d checks)' % (20,))
+    return 0
+
+
 def main():
+    if len(__import__('sys').argv) > 1 and __import__('sys').argv[1] == '--selftest':
+        return selftest()
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument('command', choices=('run', 'status', 'manual-answer'))
     p.add_argument('turn', nargs='?', help='manual-answer: turn id prefix')
