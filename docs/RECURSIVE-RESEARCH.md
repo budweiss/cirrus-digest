@@ -229,3 +229,11 @@ This guard never approves a claim; source authority and both semantic reviews st
 apply. A genuine source-stated risk survives. The guard may conservatively withhold
 a reasonable inference, rather than present that interpretation as a sourced fact.
 Generated property hypotheses retain their existing independent semantic checks.
+
+Counterarguments now require an explicit source statement for the whole assertion:
+it must occur verbatim in a selected passage and still pass both semantic reviews.
+A live test showed that an inferred criticism could otherwise be phrased without
+the causal cues above (some internet-dependent functions were promoted into a
+conditional conflict with offline use). This section-wide safeguard deliberately
+withholds inferred criticism rather than attach a citation to it. Comparison facts
+retain their independent source checks; a genuine literal criticism remains eligible.

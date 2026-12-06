@@ -111,6 +111,10 @@ class SupportTests(unittest.TestCase):
    d=draft();d['counterargument'][0]['text']=claim;s=state();o=self.run_gate(d,s=s)
    self.assertNotIn(claim,json.dumps(o));self.assertTrue(s['source_safeguards'])
    self.assertEqual(o['comparison'][0]['status'],'supported')
+ def test_argumentative_summary_needs_literal_support_without_keyword_cues(self):
+  d=draft();claim='Outbound features conflict with offline use unless they are nonessential.'
+  d['counterargument'][0]['text']=claim;o=self.run_gate(d)
+  self.assertNotIn(claim,json.dumps(o));self.assertEqual(o['comparison'][0]['status'],'supported')
  def test_literal_risk_statement_still_requires_and_can_pass_semantic_review(self):
   claim='Disabling authentication risks unauthorized access.'
   u={'claim':claim};c={'witnesses':[{'url':URL,'quote':claim}]}
