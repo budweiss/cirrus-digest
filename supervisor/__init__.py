@@ -14,6 +14,12 @@ def load_tests(loader, tests, pattern):
     import sys
     import unittest
 
+    # Discovery visits packages even when its filename filter matches none of
+    # their tests. Python 3.14 exits 5 for an empty child run; do not manufacture
+    # a failing supervisor test when the caller selected an application file.
+    if not any(p.is_file() for p in Path(__file__).resolve().parent.glob(pattern or 'test_*.py')):
+        return tests
+
     class SupervisorDiscovery(unittest.TestCase):
         def runTest(self):
             result = subprocess.run(
