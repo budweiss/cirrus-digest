@@ -237,3 +237,9 @@ the causal cues above (some internet-dependent functions were promoted into a
 conditional conflict with offline use). This section-wide safeguard deliberately
 withholds inferred criticism rather than attach a citation to it. Comparison facts
 retain their independent source checks; a genuine literal criticism remains eligible.
+
+Negative comparison conclusions also preserve source scope. A selected witness
+qualified by “built-in,” “by default,” or “free edition/version/plan” cannot disprove
+a broader requirement that omits that qualifier. A live regression retains the
+explicit absence of built-in backup tools while withholding the overextended claim
+that no documented automation mechanism exists. Valid underlying facts stay visible.

@@ -127,6 +127,23 @@ class SupportTests(unittest.TestCase):
    return r
   o=self.run_gate(d,reviewer=accept,findings={'q':[{'url':URL,'text':TEXT+' '+claim}]})
   self.assertEqual(o['counterargument'][0]['text'],claim)
+ def test_qualified_negative_cannot_disprove_broader_requirement(self):
+  for quote,req in [('No built-in backup tools are provided.','Automated backup mechanism documented'),
+                    ('By default the server does not allow LAN access.','LAN access'),
+                    ('The free edition has no AI search.','AI search')]:
+   u={'id':'property-0','row_status':'contradicted','option':'Server','requirement':req}
+   c={'witnesses':[{'quote':quote}]};self.assertTrue(S.narrowed_negative_witness(u,c))
+  u={'id':'property-0','row_status':'contradicted','option':'Server','requirement':'Built-in backup tools'}
+  self.assertFalse(S.narrowed_negative_witness(u,{'witnesses':[{'quote':'No built-in backup tools are provided.'}]}))
+ def test_negative_scope_guard_preserves_valid_underlying_fact(self):
+  d=draft('contradicted');d['comparison'][0]['requirement']='Automated backup mechanism documented'
+  claim='No built-in backup tools are provided.';d['comparison'][0]['evidence'][0]['text']=claim
+  def accept(us):
+   r=verdict(us)
+   for c in r['checks']:c['witnesses']=[{'url':URL,'quote':claim}]
+   return r
+  o=self.run_gate(d,reviewer=accept,findings={'q':[{'url':URL,'text':claim}]})
+  self.assertEqual(o['comparison'][0]['status'],'UNCHECKED');self.assertEqual(o['comparison'][0]['evidence'][0]['text'],claim)
  def test_never_promotes_unchecked(self):
   self.assertEqual(self.run_gate(draft('UNCHECKED'))['comparison'][0]['status'],'UNCHECKED')
  def test_true_evidence_cannot_support_different_property(self):
