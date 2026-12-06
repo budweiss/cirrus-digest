@@ -225,6 +225,35 @@ def local_batch(units):
             'checks':held+result['checks'],'authorities':authority}
 
 
+def quarantine_unknown_sources(raw,findings):
+    """Withhold claims with unretrieved URLs; never alias or guess source identity."""
+    try:data=decode(raw)
+    except (ValueError,TypeError):return raw,[]
+    if not isinstance(data,dict):return raw,[]
+    known={d['url'] for docs in findings.values() for d in docs}
+    removed=[]
+    def claims(items,path):
+        if not isinstance(items,list):return
+        for i,c in enumerate(items):
+            if not isinstance(c,dict) or not isinstance(c.get('sources'),list):continue
+            unknown=[u for u in c['sources'] if isinstance(u,str) and u not in known]
+            if unknown:
+                removed.append({'unit':path+str(i),'urls':unknown})
+                c['text']='Source URL did not match retrieved evidence; this claim is withheld.'
+                c['sources']=[]
+    rows=data.get('comparison',[])
+    if not isinstance(rows,list):return raw,[]
+    for i,row in enumerate(rows):
+        if not isinstance(row,dict):continue
+        before=len(removed);claims(row.get('evidence',[]),f'row-{i}-')
+        if len(removed)>before:row['status']='UNCHECKED'
+    for section in ('recommendation','counterargument','WHAT I DID NOT CHECK'):
+        claims(data.get(section,[]),section+'-')
+    if removed:
+        data['recommendation']=[{'text':'No verified recommendation; resolve withheld source citations first.','sources':[]}]
+    return json.dumps(data),removed
+
+
 def requirement_parts(requirement):
     """Expose explicit conjunctions/lists as separate obligations, conservatively."""
     parenthesized=re.search(r'\(([^()]+)\)',requirement)

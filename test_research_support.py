@@ -90,6 +90,12 @@ class SupportTests(unittest.TestCase):
     if u['id'].endswith('-part-1'):c.update(verdict='fail',reason='Indexing instructions absent.',witnesses=[])
    return r
   o=self.run_gate(d,reviewer=review);self.assertEqual(o['comparison'][0]['status'],'UNCHECKED')
+ def test_unknown_citation_is_withheld_never_aliased(self):
+  d=draft();d['comparison'][0]['evidence'][0]={'text':'Invented claim.','sources':[URL+'/']}
+  clean,removed=S.quarantine_unknown_sources(json.dumps(d),{'q':[{'url':URL,'text':TEXT}]})
+  o=json.loads(clean);self.assertEqual(o['comparison'][0]['status'],'UNCHECKED')
+  self.assertEqual(o['comparison'][0]['evidence'][0]['sources'],[])
+  self.assertNotIn('Invented claim',clean);self.assertEqual(removed[0]['urls'],[URL+'/'])
  def test_never_promotes_unchecked(self):
   self.assertEqual(self.run_gate(draft('UNCHECKED'))['comparison'][0]['status'],'UNCHECKED')
  def test_true_evidence_cannot_support_different_property(self):
@@ -142,6 +148,15 @@ class AuthorityTests(unittest.TestCase):
    with self.assertRaises(ValueError):S.local_batch([u])
 
 class IntegrationTests(unittest.TestCase):
+ def test_live_adapter_withholds_unknown_url_without_paid_format_retry(self):
+  import sys,types,research_deep as D,research_task as R,llm_budget as B
+  raw=draft();raw['comparison'][0]['evidence'][0]={'text':'Invented claim.','sources':[URL+'/']}
+  s=D.new_state('Compare official documentation',['Local search']);s['rounds']=[{}]
+  with patch.dict(sys.modules,{'cirrus_daily':types.ModuleType('cirrus_daily')}),patch.object(R,'_creds',return_value={}),patch.object(B,'resolve',return_value=({'caps_usd':{'per_session':50}},'test','/tmp/ledger')),patch.object(R,'_council',return_value=({},json.dumps(raw))) as call,patch.object(S,'local_batch',side_effect=verdict):
+   with D.live_adapters(s) as adapters:report=adapters[2](s['question'],s['requirements'],{'q':[{'url':URL,'text':TEXT}]})
+  self.assertEqual(call.call_count,1);self.assertNotIn('Invented claim',report)
+  self.assertIn('| UNCHECKED |',report);self.assertFalse(s['synthesis_receipts'][0]['format_valid'])
+  self.assertEqual(s['synthesis_receipts'][1]['quarantined_from'],s['synthesis_receipts'][0]['sha256'])
  def test_real_renderer_and_deep_adapter_never_publish_rejected_claim(self):
   import sys,types,research_deep as D,research_task as R,llm_budget as B
   raw=draft();raw['comparison'][0]['evidence'][0]['text']='PostgreSQL is supported.'

@@ -199,3 +199,10 @@ Code compares that independent relationship with the proposed status afterward.
 Unconfirmed offline editing therefore remains unresolved, rather than becoming
 an unsupported negative finding. Evidence passages are required separately for
 every cited URL on a substantive decision, and still undergo exact-text checks.
+
+If a draft cites a URL that was not retrieved (including a trailing-slash mismatch),
+the recursive caller withholds that entire claim, clears its citations, and leaves
+the comparison row unchecked. It never guesses an equivalent URL. The unchanged
+renderer must accept the remaining structure, then independent source checking
+still runs. Original and derived receipts record exactly which claims were withheld.
+Other malformed structure remains rejected under the bounded format-repair path.

@@ -416,6 +416,19 @@ def live_adapters(state):
                         raise ValueError('missing draft receipt for source review')
                     return report
                 except ValueError as exc:
+                    if str(exc)=='invalid research synthesis citation structure' and state.get('synthesis_receipts'):
+                        import research_support as support
+                        original=state['synthesis_receipts'][-1]
+                        clean,removed=support.quarantine_unknown_sources(original['raw'],findings)
+                        if removed:
+                            # Same validator, with offending claims withheld, never URL aliases.
+                            R.render_synthesis(clean,json.dumps(findings))
+                            state['synthesis_receipts'].append({'round':len(state['rounds']),
+                                'raw':clean,'sha256':hashlib.sha256(clean.encode()).hexdigest(),
+                                'format_valid':True,'quarantined_from':original['sha256'],
+                                'withheld_citations':removed})
+                            checked=support.verify(clean,findings,q,reqs,state)
+                            return R.render_synthesis(checked,json.dumps(findings))
                     if (str(exc)!='invalid research synthesis citation structure' or attempt
                             or state.get('format_repair_attempts',0)>=2):raise
                     state['format_repair_attempts']=state.get('format_repair_attempts',0)+1
