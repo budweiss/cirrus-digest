@@ -1,6 +1,7 @@
 """Exercise the real search function in isolation with synthetic HTTP; no IO."""
 import ast
 import contextlib
+import knowledge_freshness
 from pathlib import Path
 import types
 import unittest
@@ -16,7 +17,7 @@ class GeminiSearchTiming(unittest.TestCase):
         response.json.return_value={'usageMetadata':{'promptTokenCount':12,'candidatesTokenCount':3},
             'candidates':[{'groundingMetadata':{'groundingChunks':[{'web':{'uri':'https://example.invalid/result'}}]}}]}
         post=Mock(return_value=response)
-        env={'_load_gemini_key':lambda:'synthetic','_load_creds':lambda:{},'_count_search':Mock(),
+        env={'knowledge_freshness':knowledge_freshness, '_load_gemini_key':lambda:'synthetic','_load_creds':lambda:{},'_count_search':Mock(),
              '_GEMINI_MODEL':'synthetic-model','hard_deadline':lambda *a:contextlib.nullcontext(),
              'requests':types.SimpleNamespace(post=post),'_LB':types.SimpleNamespace(record_call=recorder),'log':Mock()}
         exec(compile(ast.Module(body=[node],type_ignores=[]),'<actual-search-function>','exec'),env)

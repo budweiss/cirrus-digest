@@ -97,12 +97,15 @@ class DispatchTests(routing_tests.FoundationTests):
    self.calls.clear();route=self.medical_route();before=copy.deepcopy(route)
    def answer(c,s,u,n):
     self.calls.append((s,u));providers._LAST.model='m';providers._LAST.finish_reason='stop';text=brief()
-    return text.replace('## Community pulse\n','') if invalid and s==medical.JUDGE_SYSTEM else text
+    return text.replace('## Community pulse\n','') if invalid and s.startswith(medical.JUDGE_SYSTEM) else text
    with patch.dict(providers._PROVIDERS,{'anthropic':answer,'gemini':answer}):
     if invalid:
      with self.assertRaises(providers.ProviderError):self.run_medical(route)
     else:self.assertEqual(self.run_medical(route)[1],brief())
    self.assertEqual(len(self.calls),3)
-   self.assertEqual([s for s,u in self.calls],[medical.SYSTEM,medical.SYSTEM,medical.JUDGE_SYSTEM])
+
+   for (system, _), expected in zip(self.calls, [medical.SYSTEM, medical.SYSTEM, medical.JUDGE_SYSTEM]):
+    self.assertTrue(system.startswith(expected))
+    self.assertIn('[Knowledge freshness ', system)
    self.assertEqual(route,before)
 if __name__=='__main__':unittest.main()

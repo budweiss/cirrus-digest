@@ -6,8 +6,7 @@ import tempfile
 import time
 import unittest
 from unittest.mock import patch
-sys.path.insert(0, str(Path(__file__).parent / "supervisor"))
-import opus_approval as approval
+from supervisor import opus_approval as approval
 from telegram_handoff import forward
 
 class HandoffTests(unittest.TestCase):

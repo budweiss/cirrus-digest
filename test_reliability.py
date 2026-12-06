@@ -134,7 +134,16 @@ class ReliabilityTests(unittest.TestCase):
                 self.skipTest('SDK check runs in the installed server environment')
             raise
         names = {t.name for t in agent._build_mcp_tools(dry_run=True)}
-        self.assertEqual(names, {'read_kb','read_new_etiology_items','read_hypothesis_state','call_local','call_council'})
+        self.assertEqual(names, {
+            'read_kb', 'read_new_etiology_items', 'read_hypothesis_state',
+            'call_local', 'call_council', 'read_research_agenda',
+            'read_research_memory', 'investigate_research_path', 'read_research_lead',
+            'retrieve_research_source', 'follow_related_research', 'extract_research_evidence'})
+        self.assertTrue(names.isdisjoint({
+            'write_hypothesis', 'mark_run_processed', 'append_to_brief_draft',
+            'send_telegram_summary', 'request_guidance', 'record_research_step',
+            'update_research_avenue', 'search_research_avenue',
+            'medical_research_handoff', 'consult_research_models'}))
 
     def test_failed_completion_is_unhealthy_despite_live_wrapper(self):
         spec = importlib.util.spec_from_file_location('ops_completeness', Path(__file__).parent/'supervisor/completeness.py')

@@ -15,20 +15,26 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch, Mock
 
-_HOME = tempfile.mkdtemp(prefix="mb-home-")
-os.environ["HOME"] = _HOME
-_CFG = Path(_HOME) / "projects/cirrus-digest/config"
-_CFG.mkdir(parents=True)
-(_CFG / "credentials.json").write_text(json.dumps({"telegram_bot_token": "", "telegram_user_id": ""}))
-(_CFG / "sources.json").write_text("{}")
-_stub = types.ModuleType("runtime_config")
-_stub.load_sources = lambda path: {"digest": {"output_dir": str(Path(_HOME) / "out"),
-                                              "log_dir": str(Path(_HOME) / "logs")}}
-sys.modules["runtime_config"] = _stub
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import morning_brief as mb  # noqa: E402
-import job_status as real_job_status  # noqa: E402  (before any test swaps the module)
-import client_watch  # noqa: E402
+# Import a private copy with synthetic config; restore HOME, paths and modules.
+# Discovery must not replace runtime_config for every later test (S714).
+import importlib.util
+import runtime_config
+import job_status as real_job_status
+import client_watch
+import telewarden
+
+with tempfile.TemporaryDirectory(prefix="mb-home-") as home:
+    cfg = Path(home) / "projects/cirrus-digest/config"
+    cfg.mkdir(parents=True)
+    (cfg / "credentials.json").write_text("{}")
+    spec = importlib.util.spec_from_file_location(
+        "morning_brief_scenarios_subject", Path(__file__).with_name("morning_brief.py"))
+    mb = importlib.util.module_from_spec(spec)
+    with patch.dict(os.environ, HOME=home), patch.object(sys, "path", list(sys.path)), \
+            patch.object(runtime_config, "load_sources", return_value={
+                "digest": {"output_dir": str(Path(home) / "out"),
+                           "log_dir": str(Path(home) / "logs")}}):
+        spec.loader.exec_module(mb)
 
 
 def _no_send(*a, **k):
@@ -37,7 +43,11 @@ def _no_send(*a, **k):
 
 class MorningBriefScenarios(unittest.TestCase):
     def setUp(self):
-        self.tmp = Path(tempfile.mkdtemp(prefix="mb-"))
+        scratch = tempfile.TemporaryDirectory(prefix="mb-")
+        self.addCleanup(scratch.cleanup)
+        self.tmp = Path(scratch.name)
+        p = patch.object(telewarden, "brief_lines", return_value=([], []))
+        p.start(); self.addCleanup(p.stop)
         self.pending = self.tmp / "pending_approvals.json"
         self.builds = self.tmp / "builds.json"
         self.pending.write_text("[]")

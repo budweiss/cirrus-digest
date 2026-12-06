@@ -119,7 +119,7 @@ class DispatchTests(fixtures.DispatchTests):
         def answer(c, s, u, n):
             self.calls.append((s, u))
             providers._LAST.model = 'm'; providers._LAST.finish_reason = 'stop'
-            return raw_judge if s == medical.JUDGE_SYSTEM else (raw_claim if len(self.calls)==1 else raw_member)
+            return raw_judge if s.startswith(medical.JUDGE_SYSTEM) else (raw_claim if len(self.calls)==1 else raw_member)
         route = self.medical_route()
         with patch('capability_registry.foundation_route', return_value=route), \
              patch('capability_health.observe_cloud', side_effect=lambda c,p: next(h for h in self.health if h['id']==p)), \

@@ -3,7 +3,28 @@ Synthetic: no network, no key, no usage file (the counter is patched out)."""
 import unittest
 from unittest.mock import Mock, patch
 
-import cirrus_daily as cd
+import importlib.util
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+
+# Import real code against a disposable, credential-free source configuration.
+# No production HOME dependency and no shared cirrus_daily module left behind.
+with tempfile.TemporaryDirectory(prefix="brave-test-") as home:
+    root = Path(__file__).resolve().parent
+    cfg = Path(home) / "projects/cirrus-digest/config"
+    cfg.mkdir(parents=True)
+    sources = json.loads((root / "config/sources.json").read_text())
+    sources['email']['accounts'] = []
+    sources['digest'].update(output_dir=str(Path(home) / 'out'),
+                             log_dir=str(Path(home) / 'logs'))
+    (cfg / 'sources.json').write_text(json.dumps(sources))
+    spec = importlib.util.spec_from_file_location('brave_snippets_subject', root / 'cirrus_daily.py')
+    cd = importlib.util.module_from_spec(spec)
+    with patch.dict(os.environ, HOME=home), patch.object(sys, 'path', list(sys.path)):
+        spec.loader.exec_module(cd)
 
 RESULTS = {"web": {"results": [
     {"url": "https://www.yelp.com/search?a", "title": "Best Snow Removal - Yelp",

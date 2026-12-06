@@ -1,0 +1,7 @@
+# Full unittest discovery, including SDK surfaces (Python 3.10+).
+# Install in a test-only virtual environment; never change service dependencies.
+requests>=2.31,<3
+feedparser>=6,<7
+beautifulsoup4>=4.12,<5
+flask>=3,<4
+claude-agent-sdk>=0.1,<1
