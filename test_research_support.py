@@ -41,7 +41,9 @@ class SupportTests(unittest.TestCase):
    self.assertEqual(self.run_gate(reviewer=bad)['comparison'][0]['status'],'UNCHECKED')
  def test_no_source_cannot_support_self_audit(self):
   d=draft();d['comparison'][0]['option']='This answer';d['comparison'][0]['evidence'][0]['sources']=[]
-  self.assertEqual(self.run_gate(d)['comparison'][0]['status'],'UNCHECKED')
+  o=self.run_gate(d)
+  self.assertEqual(o['comparison'][0]['status'],'UNCHECKED')
+  self.assertNotIn('This answer',json.dumps(o))
  def test_every_source_requires_its_own_witness(self):
   d=draft();d['comparison'][0]['evidence'][0]['sources'].append('https://example.org/other')
   def partial(us):
@@ -85,6 +87,30 @@ class SupportTests(unittest.TestCase):
   self.assertIn('No verified recommendation',o['recommendation'][0]['text'])
  def test_draft_remains_intact(self):
   d=draft();original=copy.deepcopy(d);self.run_gate(d);self.assertEqual(d,original)
+
+class AuthorityTests(unittest.TestCase):
+ def test_secondary_and_unknown_sources_never_reach_entailment(self):
+  u={'id':'u','claim':'Accurate ACL claim','requirement':'Access control','option':'DokuWiki',
+     'row_status':'supported','primary_only':True,'sources':[{'url':'https://en.wikipedia.org/wiki/DokuWiki','text':TEXT}]}
+  for role in ('secondary','unknown'):
+   with patch.dict(S._AUTHORITY_CACHE,{},clear=True),patch.object(S.socket,'gethostname',return_value='cumulus1'), \
+        patch.object(S,'model_json',return_value={'sources':[{'id':'0','role':role,'reason':'Not developer documentation.'}]}) as model:
+    result=S.local_batch([u])
+    self.assertEqual(result['checks'][0]['verdict'],'fail');self.assertEqual(model.call_count,1)
+ def test_primary_source_still_needs_semantic_pass(self):
+  u={'id':'u','claim':'Local search works','requirement':'Local search','option':'Server',
+     'row_status':'supported','primary_only':True,'sources':[{'url':URL,'text':TEXT}]}
+  checks={'checks':[{'id':'u','verdict':'fail','reason':'Fact not established.','witnesses':[]}]}
+  with patch.dict(S._AUTHORITY_CACHE,{},clear=True),patch.object(S.socket,'gethostname',return_value='cumulus1'), \
+       patch.object(S,'model_json',side_effect=[{'sources':[{'id':'0','role':'primary','reason':'Official project docs.'}]},checks]) as model:
+   result=S.local_batch([u]);self.assertEqual(result['checks'][0]['verdict'],'fail');self.assertEqual(model.call_count,2)
+   witness=model.call_args.args[2]['properties']['checks']['items']['anyOf'][0]['properties']['witnesses']['items']['anyOf'][0]
+   self.assertEqual(witness['properties']['url']['const'],URL)
+ def test_missing_authority_result_cannot_pass(self):
+  u={'id':'u','claim':'Claim','requirement':'R','option':'Server','row_status':'supported','primary_only':True,'sources':[{'url':URL,'text':TEXT}]}
+  with patch.dict(S._AUTHORITY_CACHE,{},clear=True),patch.object(S.socket,'gethostname',return_value='cumulus1'), \
+       patch.object(S,'model_json',return_value={'sources':[]}):
+   with self.assertRaises(ValueError):S.local_batch([u])
 
 class IntegrationTests(unittest.TestCase):
  def test_real_renderer_and_deep_adapter_never_publish_rejected_claim(self):

@@ -177,3 +177,15 @@ still enforced. A separate property verdict checks the row conclusion itself, in
 addition to its evidence sentences. Thus a true sentence about manual backups
 cannot qualify an automatic-backup requirement. Review errors retain public-only
 response receipts for diagnosis and never silently become supported facts.
+
+A fresh live run exposed a source-authority miss: an accurate-looking access-control
+row passed using Wikipedia and a comparison blog despite the official-documentation
+constraint. That run was stopped and retained with all charges. Source authorship
+is now a separate first decision, on fresh context before entailment: each page must
+be classified as primary documentation for the named subject, not merely credible
+or factually plausible. Secondary/unknown pages cannot proceed to a supported claim
+when primary sources are required. Authority decisions are retained separately.
+Witness choices are also bound to their own source URL to prevent cross-source
+quotation mismatches. Model self-approval rows labelled This answer are omitted:
+they are neither product facts nor sensible public research targets. The gate never
+uses a model's self-certification as evidence that the answer is accurate.
