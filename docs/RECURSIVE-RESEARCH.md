@@ -212,3 +212,11 @@ passages overlap or follow a planned/proposed/future-feature marker or roadmap i
 a flattened excerpt. This prevents a plausible semantic vote from promoting a
 roadmap item into a current capability. Earlier current-feature passages remain
 eligible. Safeguard interventions retain the original vote for audit.
+
+A further fresh witness-only review now checks each cited source's selected passages
+against the neutral hypothesis without seeing the first vote or reasoning. All must
+establish the expected relationship. This closes a live error where an irrelevant
+AI-answer quotation passed a licensing/hosting inference: licensed does not mean
+cloud-only, and self-hosted does not imply free. Missing witness votes fail closed.
+The exact old witness and whole row are retained as regression fixtures; true
+positive and explicit-negative controls must still pass.

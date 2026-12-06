@@ -144,11 +144,26 @@ class AuthorityTests(unittest.TestCase):
   for relation,expected in [('entails','fail'),('contradicts','pass'),('insufficient','unsure')]:
    reply={'checks':[{'id':'property-0','relation':relation,'reason':'Evidence relationship.',
        'witnesses_by_source':{} if relation=='insufficient' else {URL:['The server supports local search.']}}]}
-   with patch.object(S.socket,'gethostname',return_value='cumulus1'),patch.object(S,'classify_authority',return_value=[]),patch.object(S,'model_json',return_value=reply) as model:
+   with patch.object(S.socket,'gethostname',return_value='cumulus1'),patch.object(S,'classify_authority',return_value=[]),patch.object(S,'model_json',return_value=reply) as model,patch.object(S,'witness_relations',return_value={'property-0':[{'relation':relation,'reason':'Independent witness verdict.'}]}):
     result=S.local_batch([u]);self.assertEqual(result['checks'][0]['verdict'],expected)
     shown=model.call_args.args[1]['units'][0]
     self.assertNotIn('row_status',shown);self.assertNotIn('claim',shown)
     self.assertEqual(shown['hypothesis'],'Server satisfies this requirement: Local search')
+ def test_pass_requires_independent_selected_passage_support(self):
+  u={'id':'property-0','claim':'Hidden negative','requirement':'Local AI availability',
+     'option':'Outline self-hosted','row_status':'contradicted','primary_only':False,
+     'sources':[{'url':URL,'text':TEXT}]}
+  first={'checks':[{'id':'property-0','relation':'contradicts','reason':'Bad inference.',
+      'witnesses_by_source':{URL:[TEXT]}}]}
+  second={'checks':[{'id':'0','relation':'insufficient','reason':'No licensing or hosting evidence.'}]}
+  with patch.object(S.socket,'gethostname',return_value='cumulus1'),patch.object(S,'classify_authority',return_value=[]),patch.object(S,'model_json',side_effect=[first,second]) as model:
+   result=S.local_batch([u]);self.assertEqual(result['checks'][0]['verdict'],'unsure')
+   packet=model.call_args.args[1]['items'][0]
+   self.assertNotIn('reason',packet);self.assertNotIn('row_status',packet)
+   self.assertEqual(packet['passages'],[TEXT]);self.assertEqual(result['checks'][0]['witnesses'],[])
+ def test_missing_witness_vote_fails_closed(self):
+  with patch.object(S,'model_json',return_value={'checks':[]}):
+   with self.assertRaises(ValueError):S.witness_relations([{'id':'u','hypothesis':'H'}],[{'id':'u','verdict':'pass','witnesses':[{'url':URL,'quote':TEXT}]}])
  def test_missing_authority_result_cannot_pass(self):
   u={'id':'u','claim':'Claim','requirement':'R','option':'Server','row_status':'supported','primary_only':True,'sources':[{'url':URL,'text':TEXT}]}
   with patch.dict(S._AUTHORITY_CACHE,{},clear=True),patch.object(S.socket,'gethostname',return_value='cumulus1'), \
