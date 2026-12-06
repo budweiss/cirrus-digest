@@ -82,6 +82,14 @@ class SupportTests(unittest.TestCase):
   self.assertTrue(all(u['task_context']=={'question':'Offline only','requirements':['No internet']} for u in seen))
   S.verify(*args,'Online allowed',['Internet available'],s,review)
   self.assertGreater(len(seen),count)
+ def test_one_missing_compound_obligation_withholds_entire_row(self):
+  d=draft();d['comparison'][0]['requirement']='Maintenance (updates, indexing, storage growth) documented'
+  def review(us):
+   r=verdict(us)
+   for u,c in zip(us,r['checks']):
+    if u['id'].endswith('-part-1'):c.update(verdict='fail',reason='Indexing instructions absent.',witnesses=[])
+   return r
+  o=self.run_gate(d,reviewer=review);self.assertEqual(o['comparison'][0]['status'],'UNCHECKED')
  def test_never_promotes_unchecked(self):
   self.assertEqual(self.run_gate(draft('UNCHECKED'))['comparison'][0]['status'],'UNCHECKED')
  def test_true_evidence_cannot_support_different_property(self):

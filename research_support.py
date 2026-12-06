@@ -225,6 +225,19 @@ def local_batch(units):
             'checks':held+result['checks'],'authorities':authority}
 
 
+def requirement_parts(requirement):
+    """Expose explicit conjunctions/lists as separate obligations, conservatively."""
+    parenthesized=re.search(r'\(([^()]+)\)',requirement)
+    if parenthesized:
+        body=parenthesized.group(1)
+        parts=re.split(r',\s*|\s+(?:and|&)\s+',body)
+        if len(parts)>1:
+            scope=(requirement[:parenthesized.start()]+' '+requirement[parenthesized.end():]).strip()
+            return [scope+': '+p.strip() for p in parts if p.strip()]
+    parts=re.split(r',\s*|\s+(?:and|&)\s+',requirement)
+    return [p.strip() for p in parts if p.strip()] if len(parts)>1 else []
+
+
 def verify(raw,findings,question,requirements,state,reviewer=None):
     """Input has passed the unchanged citation/schema renderer. Never upgrade a row."""
     reviewer=reviewer or local_batch
@@ -256,6 +269,11 @@ def verify(raw,findings,question,requirements,state,reviewer=None):
                 'row_status':row['status'],'primary_only':primary,'missing_sources':[u for u in urls if u not in docs],
                 'sources':[{'url':u,'text':docs[u]} for u in urls if u in docs]})
             targets.append(('comparison',i,None))
+            for part_index,part in enumerate(requirement_parts(row['requirement'])):
+                unit=copy.deepcopy(units[-1])
+                unit.update(id=f'property-{i}-part-{part_index}', requirement=part,
+                    claim=row['option']+' '+('satisfies' if row['status']=='supported' else 'does not satisfy')+' this specific obligation: '+part)
+                units.append(unit);targets.append(('comparison',i,None))
     for section in ('recommendation','counterargument','WHAT I DID NOT CHECK'):
         for i,c in enumerate(data[section]):
             # Unsourced caveats remain explicit questions, never asserted support.
