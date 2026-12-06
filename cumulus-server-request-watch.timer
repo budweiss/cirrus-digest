@@ -1,0 +1,7 @@
+[Unit]
+Description=Check held server requests without a MacBook (S716)
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+[Install]
+WantedBy=timers.target

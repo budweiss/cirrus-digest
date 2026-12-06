@@ -1,0 +1,8 @@
+[Unit]
+Description=Server request monitor and saved-draft recovery (S716)
+[Service]
+Type=oneshot
+WorkingDirectory=/home/buddy/cirrus-digest
+ExecStart=/home/buddy/cirrus-digest/.venv/bin/python /home/buddy/cirrus-digest/server_request_watch.py --host cumulus1
+TimeoutStartSec=90
+UMask=0077

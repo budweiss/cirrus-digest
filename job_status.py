@@ -25,6 +25,7 @@ STATUS_PATH = Path.home() / "projects/cirrus-digest/logs/jobs-status.json"
 # Expected cadence, in hours, with a grace window baked in. A job whose last
 # successful run is older than this is "overdue".
 CADENCE_H = {
+    "serverrequestwatch": 0.25,  # S716: server-local five-minute callback monitor
     # S99. Both added the same session they were created, because
     # placement-audit refused them otherwise -- "a job nobody watches fails
     # silently" -- and it was right: neither would have been noticed if it
