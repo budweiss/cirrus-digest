@@ -61,7 +61,7 @@ be primary; a domain merely mentioning the product is not enough. If ownership o
 subject identity is unclear choose unknown. Do not infer authority from claim truth.
 Return JSON {"sources":[{"id":"...","role":"primary|secondary|unknown",
 "reason":"brief authorship reason"}]}, exactly one decision per item."""
-POLICY_HASH = hashlib.sha256((POLICY+AUTHORITY_POLICY).encode()).hexdigest()
+POLICY_HASH = hashlib.sha256((POLICY+AUTHORITY_POLICY+'prospective-witness-guard-v1').encode()).hexdigest()
 SCHEMA = {'type':'object','additionalProperties':False,'required':['checks'],'properties':{
  'checks':{'type':'array','items':{'type':'object','additionalProperties':False,
  'required':['id','verdict','reason','witnesses'],'properties':{
@@ -104,6 +104,16 @@ def validate_checks(units, result):
         elif c['witnesses']:raise ValueError('unexpected source witness')
         by_id[c['id']]=c
     return by_id
+
+
+def prospective_witness(unit,review):
+    """Flattened excerpts cannot safely establish current features from a roadmap."""
+    sources={d['url']:normal(d['text']) for d in unit['sources']}
+    for witness in review['witnesses']:
+        source=sources[witness['url']];quote=normal(witness['quote'])
+        marker=re.search(r'\b(?:planned|proposed|future)\s+(?:features|capabilities|work)\b|\broadmap\b',source,re.I)
+        if marker and source.find(quote)+len(quote)>marker.start():return True
+    return False
 
 
 def model_json(policy,payload,schema):
@@ -331,6 +341,13 @@ def verify(raw,findings,question,requirements,state,reviewer=None):
             if (response.get('model')!=MODEL or response.get('host')!='cumulus2'
                 or response.get('policy_sha256')!=POLICY_HASH):raise ValueError('unverified source reviewer')
             checked=validate_checks(batch_units,{'checks':response['checks']})
+            for u in batch_units:
+                c=checked[u['id']]
+                if c['verdict']=='pass' and prospective_witness(u,c):
+                    state.setdefault('source_safeguards',[]).append({'round':len(state['rounds']),
+                        'unit_id':u['id'],'reason':'prospective source passage','original_review':copy.deepcopy(c)})
+                    checked[u['id']]={'id':u['id'],'verdict':'unsure',
+                        'reason':'Selected evidence overlaps or follows a planned/proposed/future feature section; current capability is not established.','witnesses':[]}
             authorities.extend(response.get('authorities',[]))
             for u,key in batch:cache[key]={k:v for k,v in checked[u['id']].items() if k!='id'}
         except Exception as exc:

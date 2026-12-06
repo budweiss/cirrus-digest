@@ -96,6 +96,14 @@ class SupportTests(unittest.TestCase):
   o=json.loads(clean);self.assertEqual(o['comparison'][0]['status'],'UNCHECKED')
   self.assertEqual(o['comparison'][0]['evidence'][0]['sources'],[])
   self.assertNotIn('Invented claim',clean);self.assertEqual(removed[0]['urls'],[URL+'/'])
+ def test_planned_feature_witness_cannot_certify_current_feature(self):
+  f={'q':[{'url':URL,'text':'Planned features include: The server supports local search.'}]}
+  s=state();o=self.run_gate(s=s,findings=f)
+  self.assertEqual(o['comparison'][0]['status'],'UNCHECKED');self.assertTrue(s['source_safeguards'])
+  self.assertNotIn('The server supports local search.',json.dumps(o))
+ def test_future_section_after_current_evidence_does_not_poison_it(self):
+  f={'q':[{'url':URL,'text':TEXT+' Planned features include: extra plugins.'}]}
+  self.assertEqual(self.run_gate(findings=f)['comparison'][0]['status'],'supported')
  def test_never_promotes_unchecked(self):
   self.assertEqual(self.run_gate(draft('UNCHECKED'))['comparison'][0]['status'],'UNCHECKED')
  def test_true_evidence_cannot_support_different_property(self):

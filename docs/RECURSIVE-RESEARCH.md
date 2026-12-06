@@ -206,3 +206,9 @@ the comparison row unchecked. It never guesses an equivalent URL. The unchanged
 renderer must accept the remaining structure, then independent source checking
 still runs. Original and derived receipts record exactly which claims were withheld.
 Other malformed structure remains rejected under the bounded format-repair path.
+
+A conservative witness-context safeguard also withholds conclusions whose selected
+passages overlap or follow a planned/proposed/future-feature marker or roadmap in
+a flattened excerpt. This prevents a plausible semantic vote from promoting a
+roadmap item into a current capability. Earlier current-feature passages remain
+eligible. Safeguard interventions retain the original vote for audit.
