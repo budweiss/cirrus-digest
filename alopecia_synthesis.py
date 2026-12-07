@@ -292,7 +292,7 @@ def load_json(path, default):
 def collect(since_day, daily_dir=None, wide_dir=None):
     """All items collected after since_day, both stores, merged by key (wide wins: abstracts)."""
     from alopecia_brief import load_corpus, since_window, grade
-    from alopecia_wide import condition_tag
+    from alopecia_wide import condition_tag, evidence_grade
     by_key = {}
     for it in since_window(load_corpus(daily_dir or DAILY_DIR), since_day):
         x = {k: it.get(k, "") for k in ("key", "title", "date", "source", "url", "extra")}
@@ -313,6 +313,9 @@ def collect(since_day, daily_dir=None, wide_dir=None):
                 continue
             prior = by_key.get(k)
             merged = dict(it, collected=min(day, (prior or {}).get("collected") or day))
+            # S714: a wide record carries the grade from its collection day; grade it again with
+            # today's rules (an MR study is B, a retraction notice is E), as the monitor copy is.
+            merged["grade"], merged["grade_label"] = evidence_grade(merged)
             if prior:
                 merged["fields"] = sorted(set(prior.get("fields", [])) | set(it.get("fields", [])))
             by_key[k] = merged
@@ -782,12 +785,18 @@ def selftest():
              "url": "https://pubmed.ncbi.nlm.nih.gov/2/",
              "source": "Europe PMC (J)", "fields": ["all fields"], "condition": "AA", "grade": "B"},
             {"key": "pmid:3", "title": "Dermal papilla signal", "abstract": "Mice.", "source": "Europe PMC (J)",
-             "fields": ["biology"], "condition": "hair-follicle biology", "grade": "D"}]))
+             "fields": ["biology"], "condition": "hair-follicle biology", "grade": "D"},
+            {"key": "pmid:4", "title": "Mendelian Randomization and Multi-Omics Integration Nominate ODC1 in "
+             "Alopecia Areata", "source": "Europe PMC (J)", "fields": ["genetics"], "condition": "AA",
+             "grade": "A", "grade_label": "stored on its collection day"}]))
         (td / "alo/wide/errors.json").write_text(json.dumps({"2026-11-26": ["lane physics: timeout"]}))
         dirs = {"daily": td / "alo/daily", "wide": td / "alo/wide", "alo": td / "alo", "out": td / "out"}
         got = collect("2026-11-21", dirs["daily"], dirs["wide"])
         keys = [i["key"] for i in got]
-        ck("collect: only items after the window start", "pmid:1" not in keys and len(keys) == 3)
+        ck("collect: only items after the window start", "pmid:1" not in keys and len(keys) == 4)
+        mr = [i for i in got if i["key"] == "pmid:4"][0]
+        ck("collect: a wide record is graded again with today's rules (stored A, MR is B)",
+           mr["grade"] == "B" and mr["grade_label"] != "stored on its collection day")
         two = [i for i in got if i["key"] == "pmid:2"][0]
         ck("collect: the wide record (with abstract) wins and keeps both field tags",
            two["abstract"] and set(two["fields"]) == {"AA monitor", "all fields"})
