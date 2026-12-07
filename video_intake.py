@@ -50,6 +50,7 @@ WAIT_HOURS = 26                                      # a "wait for the window" c
 SUBJECT_RE = re.compile(r"^\s*video\s*:\s*(.*)$", re.I | re.S)
 TIME_RE = re.compile(r"(?:^|\s)(?:--?time|-t)\s+(\d{1,4})s?(?=\s|$)", re.I)  # Buddy's create_video option
 MAX_SECONDS = 60                                     # the page's limit
+SILENT_RMS = 0.005                                   # below this the sound check calls the soundtrack silent
 ADDR_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 WHISPER = Path.home() / ".cache/whisper/large-v3-turbo.pt"
 BUSY_ET = (14 * 60 + 20, 15 * 60)                    # holdings run on this box (local_stt_mt.py)
@@ -289,7 +290,7 @@ def sound_lines(s):
                    "(Whisper sometimes hears words in music or noise.)")
     else:
         out.append("- You did not ask for spoken words, and none were heard.")
-    out.append("- The soundtrack is silent." if s["rms"] < 0.005 else "- The clip has sound.")
+    out.append("- The soundtrack is silent." if s["rms"] < SILENT_RMS else "- The clip has sound.")
     out.append("- Lip sync, and whether each sound fits what is on screen, were not checked "
                "by machine. Please watch it before sharing.")
     return out
@@ -308,8 +309,11 @@ def reply_body(box, prompt, st, mp4_bytes, attached, link, sound, wall, run_id, 
     mb = f"{mp4_bytes / 1048576:.1f} MB"
     capped = (f" You asked for {asked} seconds; the page makes 1 to {MAX_SECONDS}."
               if asked is not None and asked != secs else "")
+    # S717: a clip the sound check found silent was still called "with sound" (seen on a live test).
+    silent = sound.get("ran") and sound.get("rms", 1) < SILENT_RMS
+    length = f"{secs} seconds, no audible sound" if silent else f"{secs} seconds with sound"
     if attached:
-        where = f"It is attached: {st['width']}x{st['height']}, {secs} seconds with sound, {mb}.{capped}"
+        where = f"It is attached: {st['width']}x{st['height']}, {length}, {mb}.{capped}"
     else:
         where = (f"It is {secs} seconds and {mb}, too big to attach.{capped} Download it here:\n{link}\n"
                  "That page is private: it opens only for you, after you sign in. "
@@ -522,6 +526,10 @@ def selftest():
         ok("-time is not part of a subject-only prompt", prompt_of("VIDEO: a red kite -time 20", "") == "a red kite")
         capped = reply_body("CUMULUS", "p", done, 2048, True, "", {}, 200, "v-x", secs=60, asked=900)
         ok("a capped length is explained", "60 seconds with sound" in capped and "You asked for 900" in capped)
+        quiet = reply_body("CUMULUS", "p", done, 2048, True, "",
+                           {"ran": True, "rms": 0.0002, "want": [], "heard": ""}, 200, "v-x", secs=10)
+        ok("a silent clip is not called 'with sound'",
+           "10 seconds, no audible sound" in quiet and "with sound" not in quiet)
         ok("the reply is signed by the box, not Buddy", a[4].rstrip().endswith("— CUMULUS"))
         ok("the reply says lip sync was not checked", "were not checked by machine" in a[4])
         ok("the reply carries the AI-generated reminder", "AI-generated" in a[4])
