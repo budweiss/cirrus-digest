@@ -47,7 +47,8 @@ SIZE = "1280x704"
 MAX_ATTACH = 20 * 1024 * 1024
 MAX_PER_DAY = 10
 WAIT_HOURS = 26                                      # a "wait for the window" clip can sit until 01:30
-SUBJECT_RE = re.compile(r"^\s*video\s*:\s*(.*)$", re.I | re.S)
+# Buddy, 2026-12-07: "VIDEO" alone should be enough; the colon is optional ("Videos ..." is not a request).
+SUBJECT_RE = re.compile(r"^\s*video\b\s*:?\s*(.*)$", re.I | re.S)
 TIME_RE = re.compile(r"(?:^|\s)(?:--?time|-t)\s+(\d{1,4})s?(?=\s|$)", re.I)  # Buddy's create_video option
 MAX_SECONDS = 60                                     # the page's limit
 SILENT_RMS = 0.005                                   # below this the sound check calls the soundtrack silent
@@ -471,6 +472,11 @@ def selftest():
         ok("a reply (Re: VIDEO:) does not", not route(rec(), "Re: VIDEO: a dog", ""))
         ok("a held request stays held", not route(rec(status="refused"), "VIDEO: x", ""))
         ok("a plain subject does not", not route(rec(), "Make me a video", ""))
+        r = rec()
+        ok("VIDEO without a colon routes too (Buddy, 12-07)",
+           route(r, "VIDEO create a trailer -time 15", "") and r["kind"] == "video")
+        ok("'Videos ...' is not a request", not route(rec(), "Videos from the trip", ""))
+        ok("a no-colon subject gives the same prompt", prompt_of("VIDEO a red kite -time 20", "") == "a red kite")
         ok("the body is the prompt, signature cut",
            prompt_of("VIDEO: x", "A cat on a sofa. Sent from my iPhone") == "A cat on a sofa.")
         ok("an empty body uses the subject", prompt_of("VIDEO: a red kite", "  ") == "a red kite")
