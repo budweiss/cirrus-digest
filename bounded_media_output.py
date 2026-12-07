@@ -3,6 +3,8 @@ import hashlib
 import json
 import time
 import signal
+import os
+import socket
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -60,6 +62,19 @@ def generate(system, source, task, *, root, complete, truncated, counter):
                        max_calls=MAX_CALLS, max_reserved_output=MAX_RESERVED_OUTPUT, max_seconds=MAX_SECONDS)
         target=folder/'receipt.json';temp=target.with_suffix('.tmp')
         temp.write_text(json.dumps(receipt));temp.replace(target)
+        # S717: observational review packet stays on C1, where this source lives.
+        # Failure to capture never changes production acceptance or its budgets.
+        if state['complete'] and socket.gethostname().lower().split('.')[0]=='cumulus1':
+            try:
+                packet={'request':system,'evidence':source,'answer':state['result'],
+                        'inference_host':'cumulus2','created':state['started_at'],
+                        'kind':'bounded_media'}
+                target=folder/'quality-packet.json';temp=folder/'quality-packet.tmp'
+                fd=os.open(temp,os.O_WRONLY|os.O_CREAT|os.O_TRUNC,0o600)
+                with os.fdopen(fd,'w') as f:json.dump(packet,f)
+                temp.replace(target);os.chmod(target,0o600)
+            except OSError:
+                pass
     if state['complete']:
         return state['result']
     if state['pending']:

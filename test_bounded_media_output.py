@@ -19,6 +19,14 @@ class Tests(unittest.TestCase):
             return reason
         return b.generate('instructions','private source','tag',root=self.root,complete=complete,truncated=Truncated,counter=lambda text:100)
     def state(self):return json.loads(next(self.root.rglob('state.json')).read_text())
+    def test_quality_packet_remains_private_and_receipt_numeric(self):
+        with patch.object(b.socket,'gethostname',return_value='cumulus1'):
+            self.run_output(['PRIVATE ANSWER'])
+        p=next(self.root.rglob('quality-packet.json'))
+        self.assertEqual(p.stat().st_mode & 0o777,0o600)
+        self.assertEqual(json.loads(p.read_text())['answer'],'PRIVATE ANSWER')
+        self.assertNotIn('PRIVATE ANSWER',next(self.root.rglob('receipt.json')).read_text())
+
     def test_large_single_then_cached_without_new_calls(self):
         self.assertEqual(self.run_output(['whole']),'whole')
         self.assertEqual(self.calls[0]['output_start'],12288)
