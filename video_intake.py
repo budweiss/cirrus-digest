@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Buddy's VIDEO: emails -> a 5-second LTX-2.5 clip from cumulus2, replied by the box (S660).
+"""Buddy's VIDEO: emails -> an LTX-2.5 clip from cumulus2, replied by the box (S660).
+
+Length: 5 seconds, or `-time N` in the subject (1-60, as in create_video; S717).
 
 Buddy's ask (relayed by the S659 session, 2026-11-18): "if I sent an email to
 Cumulus inbox, requesting a short video to be created and it could return an
@@ -46,6 +48,8 @@ MAX_ATTACH = 20 * 1024 * 1024
 MAX_PER_DAY = 10
 WAIT_HOURS = 26                                      # a "wait for the window" clip can sit until 01:30
 SUBJECT_RE = re.compile(r"^\s*video\s*:\s*(.*)$", re.I | re.S)
+TIME_RE = re.compile(r"(?:^|\s)(?:--?time|-t)\s+(\d{1,4})s?(?=\s|$)", re.I)  # Buddy's create_video option
+MAX_SECONDS = 60                                     # the page's limit
 ADDR_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 WHISPER = Path.home() / ".cache/whisper/large-v3-turbo.pt"
 BUSY_ET = (14 * 60 + 20, 15 * 60)                    # holdings run on this box (local_stt_mt.py)
@@ -88,8 +92,17 @@ def prompt_of(subject, body):
     text = "\n".join(l for l in text.split("\n") if not l.lstrip().startswith(">")).strip()
     if not text:
         m = SUBJECT_RE.match(subject or "")
-        text = m.group(1).strip() if m else ""
+        text = TIME_RE.sub(" ", m.group(1)).strip() if m else ""
     return text[:3000]
+
+
+def seconds_of(subject):
+    """(seconds to render, seconds asked or None). Buddy, 2026-12-07: a 15-second trailer by email."""
+    m = TIME_RE.search(subject or "")
+    if not m:
+        return 5, None
+    asked = int(m.group(1))
+    return min(max(asked, 1), MAX_SECONDS), asked
 
 
 def _buddy_emails():
@@ -282,7 +295,7 @@ def sound_lines(s):
     return out
 
 
-def reply_body(box, prompt, st, mp4_bytes, attached, link, sound, wall, run_id, waited=0):
+def reply_body(box, prompt, st, mp4_bytes, attached, link, sound, wall, run_id, waited=0, secs=5, asked=None):
     shown = prompt if len(prompt) <= 300 else prompt[:297] + "..."
     head = f"Hi Buddy,\n\n"
     if st["state"] != "done":
@@ -293,10 +306,12 @@ def reply_body(box, prompt, st, mp4_bytes, attached, link, sound, wall, run_id, 
                 "Please send it again later, or use the video page.\n\n"
                 f"Request {run_id}.\n\n— {box}")
     mb = f"{mp4_bytes / 1048576:.1f} MB"
+    capped = (f" You asked for {asked} seconds; the page makes 1 to {MAX_SECONDS}."
+              if asked is not None and asked != secs else "")
     if attached:
-        where = f"It is attached: {st['width']}x{st['height']}, 5 seconds with sound, {mb}."
+        where = f"It is attached: {st['width']}x{st['height']}, {secs} seconds with sound, {mb}.{capped}"
     else:
-        where = (f"It is {mb}, too big to attach. Download it here:\n{link}\n"
+        where = (f"It is {secs} seconds and {mb}, too big to attach.{capped} Download it here:\n{link}\n"
                  "That page is private: it opens only for you, after you sign in. "
                  "The clip stays there for 7 days.")
     took = ""
@@ -339,8 +354,10 @@ def worker(run_id, http=page, fetch=download, send=None, transcribe=None, verify
         return json.loads((d / "result.json").read_text())
     prompt = (d / "prompt.txt").read_text().strip()
     started = datetime.fromisoformat(meta["requested"])
+    secs, asked = seconds_of(meta["subject"])
     if not meta.get("page_id"):
-        meta["page_id"] = http("POST", "/api/submit", {"prompt": prompt, "size": SIZE, "mode": "now"})["id"]
+        meta["page_id"] = http("POST", "/api/submit", {"prompt": prompt, "size": SIZE, "mode": "now",
+                                                       "seconds": secs})["id"]
         (d / "meta.json").write_text(json.dumps(meta, indent=1))
         log(f"{run_id}: submitted to cumulus2 as {meta['page_id']}")
     deadline, misses, ran_at = clock() + WAIT_HOURS * 3600, 0, None
@@ -384,7 +401,7 @@ def worker(run_id, http=page, fetch=download, send=None, transcribe=None, verify
     box = mailer.sender_name(from_email, creds)
     wall = int((datetime.now() - started).total_seconds()) if st["state"] == "done" else 0
     waited = int((ran_at - started).total_seconds()) if ran_at and wall else 0
-    body = reply_body(box, prompt, st, size, attached, link, sound, wall, run_id, waited)
+    body = reply_body(box, prompt, st, size, attached, link, sound, wall, run_id, waited, secs, asked)
     subject = meta["subject"]
     subject = subject if subject.lower().startswith("re:") else "Re: " + subject
     result = {"state": st["state"], "detail": st.get("detail", ""), "bytes": size,
@@ -468,9 +485,12 @@ def selftest():
         except ValueError:
             ok("a non-Buddy address cannot start a job", True)
 
+        posted = []
+
         def fake_page(states):
             seq = iter(states)
-            return lambda m, path, body=None: ({"id": "20261118-120000-abcd"} if m == "POST" else next(seq))
+            return lambda m, path, body=None: (posted.append(body) or {"id": "20261118-120000-abcd"}
+                                               if m == "POST" else next(seq))
 
         sent, lifecycle = [], []
 
@@ -491,6 +511,17 @@ def selftest():
         ok("the reply goes to Buddy's address only", a[2] == "owner@example.test" and not k.get("cc"))
         ok("the clip is attached under 20 MB", res["attached"] and k["attachments"][0].endswith(".mp4"))
         ok("the subject is a reply to his", a[3] == "Re: VIDEO: a dog")
+        ok("no -time asks the page for 5 seconds, and the reply says so",
+           posted and posted[0].get("seconds") == 5 and "5 seconds with sound" in a[4])
+        ok("-time 15 in the subject gives 15 seconds", seconds_of("VIDEO: trailer -time 15") == (15, 15))
+        ok("--time, -t and a trailing s work too", seconds_of("VIDEO: x --time 30s") == (30, 30)
+           and seconds_of("VIDEO: -t 10 x") == (10, 10))
+        ok("over 60 is capped at the page's limit", seconds_of("VIDEO: x -time 900") == (60, 900))
+        ok("no -time is 5 seconds", seconds_of("VIDEO: a dog") == (5, None))
+        ok("a number in the words is not a length", seconds_of("VIDEO: 15 dogs, time to play") == (5, None))
+        ok("-time is not part of a subject-only prompt", prompt_of("VIDEO: a red kite -time 20", "") == "a red kite")
+        capped = reply_body("CUMULUS", "p", done, 2048, True, "", {}, 200, "v-x", secs=60, asked=900)
+        ok("a capped length is explained", "60 seconds with sound" in capped and "You asked for 900" in capped)
         ok("the reply is signed by the box, not Buddy", a[4].rstrip().endswith("— CUMULUS"))
         ok("the reply says lip sync was not checked", "were not checked by machine" in a[4])
         ok("the reply carries the AI-generated reminder", "AI-generated" in a[4])
