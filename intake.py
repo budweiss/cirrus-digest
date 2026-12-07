@@ -675,9 +675,10 @@ def ack_body(rec: dict) -> str:
         # Buddy, 2026-11-18: a clip runs only when cumulus2 is free of other work; say which it is.
         ld = rec.get("video_load") or {}
         q = ld.get("queued") or 0
-        if ld.get("free") and not q:
+        if ld.get("free") and not q:  # S717: the estimate follows -time (it said 3 minutes for 15 s)
             when = ("cumulus2 is free, so it starts in about half a minute. The clip comes back "
-                    "to you by email when it is done, usually in about 3 minutes.")
+                    "to you by email when it is done, usually in about "
+                    f"{video_intake.minutes_for(rec.get('video_seconds') or 5)} minutes.")
         elif ld:
             why = (f"cumulus2 is busy right now ({ld['reason']}), so your video is waiting in line."
                    if ld.get("reason") else
@@ -687,7 +688,9 @@ def ack_body(rec: dict) -> str:
         else:
             when = ("I could not check how busy cumulus2 is right now. The clip comes back to "
                     "you by email when it is done.")
-        return (f"Hi {name},\n\nGot your video request:\n\n    {rec['title']}\n\n{when}\n\n— {node}")
+        got = (f"Got your change to the clip from request {rec['video_change_of']}"
+               if rec.get("video_change_of") else "Got your video request")
+        return (f"Hi {name},\n\n{got}:\n\n    {rec['title']}\n\n{when}\n\n— {node}")
     if rec.get("kind") == "answer":
         return (f"Hi {name},\n\nGot it — researching your question now:\n\n"
                 f"    {rec['title']}\n\n"
@@ -1937,6 +1940,13 @@ def selftest() -> int:
         _vr = dict(_rv, video_run="v-20261118-000000-abcdef")
         check("video ack says it starts now when cumulus2 is free",
               "starts in about half a minute" in ack_body(dict(_vr, video_load={"free": True, "reason": "", "queued": 0})))
+        _free = {"free": True, "reason": "", "queued": 0}
+        check("video ack's estimate follows -time (S717: it said 3 minutes for 15 s)",
+              "about 3 minutes" in ack_body(dict(_vr, video_load=_free))
+              and "about 9 minutes" in ack_body(dict(_vr, video_load=_free, video_seconds=15)))
+        check("video ack names a change of an earlier clip (S717)",
+              "Got your change to the clip from request v-20261207-124449-613d83" in ack_body(dict(
+                  _vr, video_load=_free, video_change_of="v-20261207-124449-613d83")))
         check("video ack says it is delayed, and why, when cumulus2 is busy",
               "busy right now (the GPU is 60% busy with other work)" in ack_body(dict(_vr, video_load={
                   "free": False, "reason": "the GPU is 60% busy with other work", "queued": 0})))

@@ -8,9 +8,14 @@ Cumulus inbox, requesting a short video to be created and it could return an
 link or .mp file back to my email address?"
 
 - Narrow on purpose: only Buddy's allowlisted address, only a subject that
-  starts with "VIDEO:" (not a reply), only on a host with
-  config/video-intake.json. No client can trigger it (new client-facing
-  behaviour, plus the LTX license's real-likeness rules).
+  starts with "VIDEO", only on a host with config/video-intake.json. No client
+  can trigger it (new client-facing behaviour, plus the LTX license's
+  real-likeness rules).
+- A reply ("Re: VIDEO ...") to a finished clip is a change of that clip (S717,
+  Buddy's "increase the length to 30 seconds ... make the video brighter" reply
+  had gone to the answer route): his new text goes to the page's "Change this
+  one" with the earlier clip as `from`. A reply that matches no finished clip
+  is left to the other routes.
 - Intake (the one shared poller) calls route() and start_job(); start_job()
   launches `video_intake.py worker RUN` detached, so the poll returns at once.
 - The worker submits the subject's description (or the body, when the subject is
@@ -50,7 +55,9 @@ MAX_PER_DAY = 10
 WAIT_HOURS = 26                                      # a "wait for the window" clip can sit until 01:30
 # Buddy, 2026-12-07: "VIDEO" alone should be enough; the colon is optional ("Videos ..." is not a request).
 SUBJECT_RE = re.compile(r"^\s*video\b\s*:?\s*(.*)$", re.I | re.S)
-TIME_RE = re.compile(r"(?:^|\s)(?:--?time|-t)\s+(\d{1,4})s?(?=\s|$)", re.I)  # Buddy's create_video option
+TIME_RE = re.compile(r"(?:^|\s)(?:--?time|-t)\s+(\d{1,4})s?(?=[\s.,;!?)]|$)", re.I)  # Buddy's create_video option
+REPLY_RE = re.compile(r"^\s*(?:re\s*:\s*)+(video\b.*)$", re.I | re.S)  # a reply to a clip = a change
+RUN_RE = re.compile(r"\bv-\d{8}-\d{6}-[0-9a-f]{6}\b")  # "Request v-..." in the quoted result email
 MAX_SECONDS = 60                                     # the page's limit
 SILENT_RMS = 0.005                                   # below this the sound check calls the soundtrack silent
 ADDR_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
@@ -78,10 +85,12 @@ def route(rec, subject, body):
         return False
     if rec.get("status") == "refused" or rec.get("kind") in ("resend", "confirmation"):
         return False
-    if not SUBJECT_RE.match(subject or ""):
+    change = not SUBJECT_RE.match(subject or "") and earlier_run(subject, body)
+    if not SUBJECT_RE.match(subject or "") and not change:
         return False
     rec.update(kind="video", tier=0, tier_name="Tier 0 (auto)",
-               tier_reason="Owner VIDEO: request; rendered on cumulus2 and replied with the clip.",
+               tier_reason=("Owner reply to a VIDEO email; re-rendered as a change of the earlier clip."
+                            if change else "Owner VIDEO: request; rendered on cumulus2 and replied with the clip."),
                privacy="LOCAL_ONLY")
     if "dev_spec" in rec:
         rec["dev_spec"].update(tier=0, tier_name=rec["tier_name"], tier_reason=rec["tier_reason"])
@@ -111,6 +120,47 @@ def seconds_of(subject):
     return min(max(asked, 1), MAX_SECONDS), asked
 
 
+def minutes_for(secs):
+    """Rough minutes from email to clip on a free cumulus2: measured 3 for 5 s, 9 for 15 s, 38 for 60 s."""
+    return max(3, round(secs * 0.62))
+
+
+def _same_subject(subject):
+    return " ".join(TIME_RE.sub(" ", subject or "").split()).lower()
+
+
+def earlier_run(subject, body):
+    """The finished clip a "Re: VIDEO" reply answers, as (run_id, meta), or None: the request id
+    quoted from the result email, else the newest finished run with the same subject (-time aside)."""
+    m = REPLY_RE.match(subject or "")
+    if not m or not RUNS.is_dir():
+        return None
+
+    def finished(rid):
+        try:
+            meta = json.loads((RUNS / rid / "meta.json").read_text())
+            done = json.loads((RUNS / rid / "result.json").read_text()).get("state") == "done"
+        except (OSError, ValueError):
+            return None
+        return meta if done and meta.get("page_id") else None
+
+    for rid in RUN_RE.findall(body or ""):
+        if finished(rid):
+            return rid, finished(rid)
+    want = _same_subject(m.group(1))
+    for d in sorted(RUNS.glob("v-*"), reverse=True):
+        meta = finished(d.name)
+        if meta and _same_subject(meta.get("subject")) == want:
+            return d.name, meta
+    return None
+
+
+def change_text(body):
+    """Buddy's own words in a reply: above the quoted result email ("Hi Buddy," / an Outlook header)."""
+    text = prompt_of("VIDEO", body)
+    return re.split(r"(?:^|\s)(?:From:\s|Hi Buddy,)", text, maxsplit=1)[0].strip()
+
+
 def _buddy_emails():
     raw = json.loads(SENDERS.read_text())
     entry = next((v for k, v in raw.items() if k.lower() == "buddy" and isinstance(v, dict)), {})
@@ -134,9 +184,21 @@ def start_job(rec, subject, body, popen=None, now=None):
     mid = rec.get("message_id") or ""
     if not mid:
         raise ValueError("Message-ID required")
-    prompt = prompt_of(subject, body)
+    found = None if SUBJECT_RE.match(subject or "") else earlier_run(subject, body)
+    extra = {}
+    if found:  # a change: Buddy's new words; -time from them, else the reply subject, else the old clip's
+        text = change_text(body)
+        secs, asked = seconds_of(next((s for s in (text, subject, found[1]["subject"])
+                                       if TIME_RE.search(s or "")), ""))
+        prompt = " ".join(TIME_RE.sub(" ", text).split())[:3000]
+        extra = {"from_run": found[0], "from_page": found[1]["page_id"], "seconds": secs, "asked": asked}
+        rec["video_change_of"] = found[0]
+    else:
+        prompt = prompt_of(subject, body)
+        secs = seconds_of(subject)[0]
     if not prompt:
         raise ValueError("empty video description")
+    rec["video_seconds"] = secs
     idx = _buddy_emails().index((rec.get("from_email") or "").strip().lower())  # ValueError if not Buddy's
     RUNS.mkdir(parents=True, exist_ok=True)
     with (RUNS / ".launch.lock").open("a") as lock:
@@ -153,7 +215,7 @@ def start_job(rec, subject, body, popen=None, now=None):
         (d / "prompt.txt").write_text(prompt + "\n")
         (d / "meta.json").write_text(json.dumps({
             "message_id": mid, "subject": subject, "reply_to_index": idx,
-            "requested": now.isoformat(timespec="seconds")}, indent=1))
+            "requested": now.isoformat(timespec="seconds"), **extra}, indent=1))
         rec["video_load"] = load_now()  # before the launch, so our own clip is not counted as ahead
         _launch(run_id, popen)
         return run_id
@@ -301,13 +363,15 @@ def sound_lines(s):
     return out
 
 
-def reply_body(box, prompt, st, mp4_bytes, attached, link, sound, wall, run_id, waited=0, secs=5, asked=None):
+def reply_body(box, prompt, st, mp4_bytes, attached, link, sound, wall, run_id, waited=0, secs=5, asked=None,
+               change_of=None):
     shown = prompt if len(prompt) <= 300 else prompt[:297] + "..."
+    what = f"your change to the clip from request {change_of}" if change_of else "your video"
     head = f"Hi Buddy,\n\n"
     if st["state"] != "done":
         why = ("cumulus2's memory guard refused to start it, to protect the other models on "
                "the box" if st["state"] == "refused" else "the render did not finish")
-        return (head + f"Your video could not be made this time:\n\n    {shown}\n\n"
+        return (head + f"{what[0].upper() + what[1:]} could not be made this time:\n\n    {shown}\n\n"
                 f"Reason: {why} ({st.get('detail') or st['state']}).\n"
                 "Please send it again later, or use the video page.\n\n"
                 f"Request {run_id}.\n\n— {box}")
@@ -328,7 +392,7 @@ def reply_body(box, prompt, st, mp4_bytes, attached, link, sound, wall, run_id, 
         took = f"It took {wall // 60} min {wall % 60} s from your email to the finished clip"
         took += (f", {waited // 60} min of it waiting for cumulus2 to be free of other work."
                  if waited >= 120 else ".")
-    return (head + f"Here is your video from cumulus2:\n\n    {shown}\n\n{where}\n{took}\n\n"
+    return (head + f"Here is {what} from cumulus2:\n\n    {shown}\n\n{where}\n{took}\n\n"
             "Sound check (by machine, on CUMULUS):\n" + "\n".join(sound_lines(sound)) + "\n\n"
             "It is AI-generated. If you share it, label it as AI-generated (LTX-2 Community "
             "License), and never use it to imitate a real person.\n\n"
@@ -363,10 +427,12 @@ def worker(run_id, http=page, fetch=download, send=None, transcribe=None, verify
         return json.loads((d / "result.json").read_text())
     prompt = (d / "prompt.txt").read_text().strip()
     started = datetime.fromisoformat(meta["requested"])
-    secs, asked = seconds_of(meta["subject"])
+    secs, asked = (meta["seconds"], meta.get("asked")) if "seconds" in meta else seconds_of(meta["subject"])
     if not meta.get("page_id"):
         meta["page_id"] = http("POST", "/api/submit", {"prompt": prompt, "size": SIZE, "mode": "now",
-                                                       "seconds": secs})["id"]
+                                                       "seconds": secs,
+                                                       **({"from": meta["from_page"]} if meta.get("from_page")
+                                                          else {})})["id"]
         (d / "meta.json").write_text(json.dumps(meta, indent=1))
         log(f"{run_id}: submitted to cumulus2 as {meta['page_id']}")
     deadline, misses, ran_at = clock() + WAIT_HOURS * 3600, 0, None
@@ -410,7 +476,8 @@ def worker(run_id, http=page, fetch=download, send=None, transcribe=None, verify
     box = mailer.sender_name(from_email, creds)
     wall = int((datetime.now() - started).total_seconds()) if st["state"] == "done" else 0
     waited = int((ran_at - started).total_seconds()) if ran_at and wall else 0
-    body = reply_body(box, prompt, st, size, attached, link, sound, wall, run_id, waited, secs, asked)
+    body = reply_body(box, prompt, st, size, attached, link, sound, wall, run_id, waited, secs, asked,
+                      meta.get("from_run"))
     subject = meta["subject"]
     subject = subject if subject.lower().startswith("re:") else "Re: " + subject
     result = {"state": st["state"], "detail": st.get("detail", ""), "bytes": size,
@@ -473,7 +540,7 @@ def selftest():
         CONFIG.write_text("{}")
         ok("Buddy's VIDEO: subject routes to video", route(r, "VIDEO: a dog", "") and r["kind"] == "video")
         ok("a client's VIDEO: subject does not", not route(rec("bill"), "VIDEO: a dog", ""))
-        ok("a reply (Re: VIDEO:) does not", not route(rec(), "Re: VIDEO: a dog", ""))
+        ok("a reply with no finished clip does not", not route(rec(), "Re: VIDEO: a dog", ""))
         ok("a held request stays held", not route(rec(status="refused"), "VIDEO: x", ""))
         ok("a plain subject does not", not route(rec(), "Make me a video", ""))
         r = rec()
@@ -536,6 +603,7 @@ def selftest():
         ok("over 60 is capped at the page's limit", seconds_of("VIDEO: x -time 900") == (60, 900))
         ok("no -time is 5 seconds", seconds_of("VIDEO: a dog") == (5, None))
         ok("a number in the words is not a length", seconds_of("VIDEO: 15 dogs, time to play") == (5, None))
+        ok("-time may end a sentence", seconds_of("Make it brighter -time 20.") == (20, 20))
         ok("-time is not part of a subject-only prompt", prompt_of("VIDEO: a red kite -time 20", "") == "a red kite")
         capped = reply_body("CUMULUS", "p", done, 2048, True, "", {}, 200, "v-x", secs=60, asked=900)
         ok("a capped length is explained", "60 seconds with sound" in capped and "You asked for 900" in capped)
@@ -552,6 +620,49 @@ def selftest():
            lifecycle and lifecycle[0][2] == "sent_verified")
         ok("a finished job never sends twice",
            worker(run_id, http=None, send=fake_send) and len(sent) == 1)
+
+        # S717: Buddy's reply to a clip ("30 seconds ... brighter") went to the answer route. A reply
+        # to a finished clip is now a change of it, through the page's "Change this one" (from=).
+        apple = f"Make it brighter.\n\nOn Dec 7, 2026, at 12:55 PM, CUMULUS wrote:\n> Hi Buddy,\n> Request {run_id}."
+        outlook = f"Make it brighter. From: CUMULUS Sent: Monday To: Buddy Hi Buddy, Request {run_id}."
+        ok("a reply quoting a finished request is a change of it",
+           (earlier_run("Re: VIDEO: other words", apple) or [0])[0] == run_id)
+        ok("without the request id, the same subject finds it (-time aside)",
+           (earlier_run("RE: Re: VIDEO: a dog -time 30", "Make it brighter.") or [0])[0] == run_id)
+        ok("a reply to no finished clip is not a change", earlier_run("Re: VIDEO: a cat", "brighter") is None)
+        ok("a fresh VIDEO subject is never a change", earlier_run("VIDEO: a dog", apple) is None)
+        ok("only Buddy's new words are the change (Apple and Outlook quoting)",
+           change_text(apple) == "Make it brighter." and change_text(outlook) == "Make it brighter.")
+        rc = rec(message_id="<c1@x>")
+        ok("the reply routes to video", route(rc, "Re: VIDEO: a dog -time 30", apple) and rc["kind"] == "video")
+        ch = start_job(rc, "Re: VIDEO: a dog -time 30", apple.replace("brighter.", "brighter -time 20."),
+                       popen=fake_popen)
+        cm = json.loads((RUNS / ch / "meta.json").read_text())
+        ok("the change keeps the earlier clip and only the new words",
+           cm.get("from_run") == run_id and cm.get("from_page") == "20261118-120000-abcd"
+           and (RUNS / ch / "prompt.txt").read_text().strip() == "Make it brighter ."
+           and rc.get("video_change_of") == run_id)
+        ok("-time in the new words wins", cm.get("seconds") == 20 and rc["video_seconds"] == 20)
+        extra_runs = []
+        for n, (subj, want) in enumerate((("Re: VIDEO: a dog -time 30", 30), ("Re: VIDEO: a dog", 5))):
+            extra_runs.append(start_job(rec(message_id=f"<c{n + 2}@x>"), subj, apple, popen=fake_popen))
+            ok(f"else the reply subject's -time, else the old clip's ({want} s)",
+               json.loads((RUNS / extra_runs[-1] / "meta.json").read_text()).get("seconds") == want)
+        for x in extra_runs:  # not left for resume() to restart
+            for f in (RUNS / x).iterdir():
+                f.unlink()
+            (RUNS / x).rmdir()
+        sent.clear()
+        posted.clear()
+        worker(ch, http=fake_page([done]), fetch=fetch, send=fake_send, sleep=lambda s: None,
+               transcribe=lambda p: ([], 0.2), verify=lambda *a: {"uid": "8"}, lifecycle=lambda *a: None,
+               creds={"outlook_email": "box@cumulustask.com"}, emails=["owner@example.test"])
+        ok("the page gets the earlier clip as 'from' and the new length",
+           posted[0].get("from") == "20261118-120000-abcd" and posted[0].get("seconds") == 20)
+        ok("the reply says it is a change", f"your change to the clip from request {run_id}" in sent[0][0][4]
+           and "20 seconds" in sent[0][0][4])
+        ok("the first reply's estimate follows the length",
+           (minutes_for(5), minutes_for(15), minutes_for(60)) == (3, 9, 37))
 
         s = sound_check(Path("x"), 'A man says "the plows came through at six"',
                         transcribe=lambda p: (["The plows came through at six."], 0.1))
