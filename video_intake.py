@@ -337,7 +337,21 @@ def sound_check(mp4, prompt, transcribe=None):
         exp, got = words(" ".join(want)), set(words(heard))
         res["recall"] = round(sum(w in got for w in exp) / max(len(exp), 1), 2)
         res["match"] = res["recall"] >= 0.8
+        # S717: a 15 s trailer said its one line two and a half times and the check still said
+        # "They match" (Buddy heard it: "you repeated the same thing twice"). Count the starts.
+        res["starts"] = max((starts(words(heard), words(w)[:4]) for w in want if words(w)), default=0)
     return res
+
+
+def starts(seq, run):
+    """How many times `run` (a line's first words) begins in `seq`, without overlaps."""
+    n, i = 0, 0
+    while run and i + len(run) <= len(seq):
+        if seq[i:i + len(run)] == run:
+            n, i = n + 1, i + len(run)
+        else:
+            i += 1
+    return n
 
 
 def sound_lines(s):
@@ -352,6 +366,9 @@ def sound_lines(s):
         verdict = ("They match." if s["match"]
                    else "They do not match, so watch it before using it.")
         out.append(f"- Spoken words: you asked for {asked}, and the transcript heard {heard}. {verdict}")
+        if s.get("starts", 0) > 1:
+            out.append(f"- The line is spoken {s['starts']} times, not once: long clips tend to repeat "
+                       "a line to fill the time.")
     elif s["heard"]:
         out.append(f'- You did not ask for spoken words, but the transcript heard "{bare(s["heard"])}". '
                    "(Whisper sometimes hears words in music or noise.)")
@@ -671,6 +688,15 @@ def selftest():
                         transcribe=lambda p: (["Hello there."], 0.1))
         ok("quoted words that were not spoken do not match", s["match"] is False
            and any("do not match" in l for l in sound_lines(s)))
+        rep = sound_check(Path("x"), 'A narrator says: "They were built to clean a river. Swarm of One."',
+                          transcribe=lambda p: (["They were built to clean a river. Swarm of one. They were built "
+                                                 "to clean a river. Swarm of one. They were built to"], 0.2))
+        ok("a repeated line is counted and named (S717)", rep["match"] and rep["starts"] == 3
+           and any("spoken 3 times, not once" in l for l in sound_lines(rep)))
+        once = sound_check(Path("x"), 'He says "the plows came through"',
+                           transcribe=lambda p: (["The plows came through."], 0.2))
+        ok("a line said once is not called repeated", once["starts"] == 1
+           and not any("times, not once" in l for l in sound_lines(once)))
         s = sound_check(Path("x"), "a dog", transcribe=lambda p: (_ for _ in ()).throw(RuntimeError()))
         ok("a sound check that fails says so plainly",
            not s["ran"] and "not checked" in sound_lines(s)[0])
