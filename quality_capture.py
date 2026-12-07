@@ -6,9 +6,9 @@ from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 MODELS={'cirrus':'qwen3.8:27b','cumulus1':'gpt-oss:120b'}
 
-def capture(request,evidence,answer,model,endpoint,*,base=None,host=None):
+def capture(request,evidence,answer,model,endpoint,*,base=None,host=None,expected_model=None):
     host=host or socket.gethostname().lower().split('.')[0]
-    if host not in MODELS or model!=MODELS[host]:return 'unverified_model'
+    if host not in MODELS or not isinstance(model,str) or not model or model!=(expected_model or MODELS[host]):return 'unverified_model'
     allowed={'127.0.0.1','localhost','::1'} | ({'192.168.100.10'} if host=='cumulus1' else set())
     url=urlparse(endpoint)
     if url.scheme!='http' or url.hostname not in allowed or url.username or url.password:return 'unverified_endpoint'
@@ -26,7 +26,7 @@ def capture(request,evidence,answer,model,endpoint,*,base=None,host=None):
         path=queue/(day+'-'+key+'.json')
         if path.exists():return 'duplicate'
         packet={'request':request,'evidence':evidence,'answer':answer,'created':time.time(),
-                'inference_host':host,'owner_host':host,'model':model,'kind':'bot_ask'}
+                'inference_host':host,'owner_host':host,'model':model,'verified_local':True,'kind':'bot_ask'}
         fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
         with os.fdopen(fd,'w') as f:json.dump(packet,f)
     return 'captured'

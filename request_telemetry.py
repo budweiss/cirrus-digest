@@ -58,11 +58,11 @@ def measured(fn):
     return wrapped
 
 
-def capture_quality(request,evidence,answer,model,endpoint):
+def capture_quality(request,evidence,answer,model,endpoint,expected_model=None):
     if SUPPRESS.get():return
     try:
         from quality_capture import capture
-        status=capture(request,evidence,answer,model,endpoint)
+        status=capture(request,evidence,answer,model,endpoint,expected_model=expected_model)
         allowed={'captured','duplicate','capture_limit','oversize','empty','unverified_model','unverified_endpoint'}
         emit({'event':'quality_capture','at':time.time(),'status':status if status in allowed else 'unavailable'})
     except Exception:

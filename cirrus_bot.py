@@ -2242,7 +2242,7 @@ Answer:"""
 
         if not is_deflection(answer):
             request_telemetry.mark('ready_local')
-            request_telemetry.capture_quality(question, context, answer, data.get('model'), OLLAMA_HOST)
+            request_telemetry.capture_quality(question, context, answer, data.get('model'), OLLAMA_HOST, MODEL)
             return f"🧠 *CIRRUS Memory Answer*\n\n{answer}{sources_note}"
 
         # ── 3. External fallback chain ────────────────────────────────────────

@@ -15,6 +15,11 @@ class CaptureTests(unittest.TestCase):
    self.assertEqual(json.loads(p.read_text())['evidence'],'synthetic evidence')
    self.assertEqual(C.capture('q','x'*13000,'a',*args[3:],base=b,host='cumulus1'),'oversize')
    self.assertEqual(C.capture(*args[:4],'https://outside.invalid',base=b,host='cumulus1'),'unverified_endpoint')
+ def test_generator_can_differ_from_reviewer_but_must_match_wire(self):
+  with tempfile.TemporaryDirectory() as td:
+   args=('q','e','a','other-local-model','http://127.0.0.1:11434')
+   self.assertEqual(C.capture(*args,base=Path(td),host='cirrus',expected_model='other-local-model'),'captured')
+   self.assertEqual(C.capture(*args,base=Path(td),host='cirrus',expected_model='different'),'unverified_model')
  def test_suppression_and_failure_never_affect_answer(self):
   with patch('quality_capture.capture',side_effect=OSError()),patch.object(T,'emit') as emit:
    T.capture_quality('q','e','a','m','url');self.assertEqual(emit.call_args.args[0]['status'],'unavailable')
@@ -34,5 +39,5 @@ class NormalPath(AskIntegration):
   self.ns.update(requests=types.SimpleNamespace(post=Mock(return_value=response)),OLLAMA_HOST='http://127.0.0.1:11434',MODEL='gpt-oss:120b')
   with patch.dict(sys.modules,{'cirrus_rag':rag,'registry':registry}):answer=self.ns['cmd_ask']('Synthetic question?')
   self.assertIn('Synthetic final answer.',answer)
-  capture.assert_called_once_with('Synthetic question?','[2026-12-07]: Synthetic source.','Synthetic final answer.','gpt-oss:120b','http://127.0.0.1:11434')
+  capture.assert_called_once_with('Synthetic question?','[2026-12-07]: Synthetic source.','Synthetic final answer.','gpt-oss:120b','http://127.0.0.1:11434','gpt-oss:120b')
 if __name__=='__main__':unittest.main()
