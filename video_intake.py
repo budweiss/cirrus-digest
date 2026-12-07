@@ -13,7 +13,8 @@ link or .mp file back to my email address?"
   behaviour, plus the LTX license's real-likeness rules).
 - Intake (the one shared poller) calls route() and start_job(); start_job()
   launches `video_intake.py worker RUN` detached, so the poll returns at once.
-- The worker submits the body as the prompt to the LTX page on cumulus2
+- The worker submits the subject's description (or the body, when the subject is
+  just "VIDEO") as the prompt to the LTX page on cumulus2
   (/api/submit over the cumulus1-cumulus2 link). The page's one-at-a-time
   queue, shared render lock and ltx25_shots.sh memory guard all apply, as does
   the page's lab-window setting.
@@ -88,13 +89,16 @@ def route(rec, subject, body):
 
 
 def prompt_of(subject, body):
-    """The body is the prompt (intake may hand it over collapsed to one line)."""
-    text = (body or "").replace("\r", "")
-    text = re.split(r"(?:^|\s)(?:--\s|Sent from my |Get Outlook for |On [^\n]{4,80} wrote:)", text, maxsplit=1)[0]
-    text = "\n".join(l for l in text.split("\n") if not l.lstrip().startswith(">")).strip()
+    """The subject's description is the prompt; the body is used only when the subject is just
+    "VIDEO" (Buddy, 2026-12-07: "let the subject win over the body" -- his first no-colon
+    request picked up five unrelated words from the body). Intake may hand the body over
+    collapsed to one line."""
+    m = SUBJECT_RE.match(subject or "")
+    text = TIME_RE.sub(" ", m.group(1)).strip() if m else ""
     if not text:
-        m = SUBJECT_RE.match(subject or "")
-        text = TIME_RE.sub(" ", m.group(1)).strip() if m else ""
+        text = (body or "").replace("\r", "")
+        text = re.split(r"(?:^|\s)(?:--\s|Sent from my |Get Outlook for |On [^\n]{4,80} wrote:)", text, maxsplit=1)[0]
+        text = "\n".join(l for l in text.split("\n") if not l.lstrip().startswith(">")).strip()
     return text[:3000]
 
 
@@ -477,8 +481,11 @@ def selftest():
            route(r, "VIDEO create a trailer -time 15", "") and r["kind"] == "video")
         ok("'Videos ...' is not a request", not route(rec(), "Videos from the trip", ""))
         ok("a no-colon subject gives the same prompt", prompt_of("VIDEO a red kite -time 20", "") == "a red kite")
-        ok("the body is the prompt, signature cut",
-           prompt_of("VIDEO: x", "A cat on a sofa. Sent from my iPhone") == "A cat on a sofa.")
+        ok("a bare VIDEO subject uses the body, signature cut",
+           prompt_of("VIDEO", "A cat on a sofa. Sent from my iPhone") == "A cat on a sofa."
+           and prompt_of("VIDEO: -time 10", "A cat on a sofa.") == "A cat on a sofa.")
+        ok("the subject's description wins over the body (Buddy, 12-07)",
+           prompt_of("VIDEO a red kite -time 15", "Five unrelated words here.") == "a red kite")
         ok("an empty body uses the subject", prompt_of("VIDEO: a red kite", "  ") == "a red kite")
         launched = []
         fake_popen = lambda args, **k: launched.append(args)
