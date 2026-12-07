@@ -1130,7 +1130,9 @@ def selftest():
                     _on_cumulus |= _by_file.get(base, set())
     # Connector updater intentionally records the same local name on both hosts.
     # Its unit is in this repo, unlike modelhealth; do not redirect CIRRUS to C1.
-    _both_local = {"cloudflaredupdate"}
+    _both_local = {"cloudflaredupdate", "serverrequestwatch"}
+    ck("server request watch remains locally watched on each host",
+       CADENCE_H.get("serverrequestwatch") == 0.25 and "serverrequestwatch" not in REMOTE_JOBS)
     ck("connector updater remains locally watched on each host",
        CADENCE_H.get("cloudflaredupdate") == 26 and "cloudflaredupdate" not in REMOTE_JOBS)
     _not_remote = sorted(_on_cumulus - REMOTE_JOBS - _both_local)
