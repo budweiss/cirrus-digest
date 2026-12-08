@@ -161,6 +161,28 @@ class Agent(unittest.TestCase):
         intake_lifecycle.finish(self.root, payload, rec)
         self.assertEqual(self.state()[0], 'blocked_no_worker')
 
+    def test_video_or_audio_request_goes_to_a_person_not_a_written_script(self):
+        # S718: Bill asked for a remade trailer, then one with sound and narration (12-07),
+        # and got a written script both times, each marked done.
+        for ask in ('Remake the 15 second trailer and make the presentation more dramatic highlighting the threat.',
+                    'Create the video trailer with sound and narration.'):
+            with self.subTest(ask=ask):
+                self.tearDown(); self.setUp()
+                aid, payload = self.held(question=ask)
+                ledger = A.Ledger(self.root); row = A.candidates(self.root, CFG, ledger)[0]
+                run = fake_run([], [])
+                self.assertEqual(A.process(self.root, CFG, row, 'synthetic', {}, run=run), 'media_handoff')
+                self.assertEqual(run.calls, [])
+                self.assertFalse(ledger.attempted(row['id']))
+                state, owner, action, evidence = self.state()
+                self.assertEqual((state, owner, action), ('blocked_no_worker', 'cowork', A.BRIDGE_ACTION))
+                self.assertFalse(evidence['media_handoff']['model_attempt_started'])
+        for ask in ('Make a list of video surveillance vendors in Maryland.',
+                    'Research the best video doorbells for rental units.',
+                    'Write a 15 second trailer script for the book.',
+                    'Create a report on audio equipment prices.'):
+            self.assertIsNone(A.MEDIA_RX.search(ask), ask)
+
     def test_missing_original_is_not_treated_as_no_attachment(self):
         aid, payload = self.held()
         rid = intake_lifecycle.identity(payload[1], payload[4])

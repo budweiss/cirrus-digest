@@ -42,6 +42,11 @@ ELIGIBLE = ('needs web research', 'needs review', 'asks for a new report or file
 HELD_ANSWER = 'review saved attempt'                  # intake_lifecycle.finish() for held answers
 DONE = ('sent_verified', 'noted', 'waiting_on_client')
 BRIDGE_ACTION = 'request needs a research/file/tool worker; reconcile full mail and assign'
+# S718: this worker writes text. Asked to remake a trailer video (Bill, 12-07 22:47) and
+# then to make it with sound and narration (23:08), it sent a written script both times.
+_FILLER = r"(?:a|an|the|this|that|my|our|his|her|new|another|second|short|longer|more|final|book|\d+[- ]?(?:seconds?|secs?|s|minutes?|mins?))"
+MEDIA_RX = re.compile(r"(?i)\b(?:make|create|produce|remake|redo|render|generate|edit|shoot|record)\s+"
+                      r"(?:" + _FILLER + r"\s+){0,4}(?:video|trailer|clip|animation|voice-?over|soundtrack|audio)s?\b")
 SIGNOFFS = ('CUMULUS', 'CIRRUS')      # host config 'signoff': the box the client wrote to
 MAX_AGE = 3 * 86400         # never pick up old backlog on its own
 ALERT_AFTER = 2 * 3600
@@ -684,6 +689,13 @@ def process(root, cfg, row, key, creds, *, run=run_claude, send=None, verify=Non
                                     'original_mime_retained': files['state'] == 'checked',
                                     'model_attempt_started': False}})
         return 'attachment_handoff'
+    if MEDIA_RX.search(own_words(turn['question'], cfg['clients'][client].get('signature'))):
+        if not claim(root, rid):
+            return 'skipped_claimed'
+        intake_lifecycle.update(root, payload, 'blocked_no_worker', 'cowork', BRIDGE_ACTION,
+                                {'media_handoff': {'reason': 'media_requires_video_or_audio_worker',
+                                                   'model_attempt_started': False}})
+        return 'media_handoff'
     if not ledger.start(rid) or not claim(root, rid):
         return 'skipped_claimed'
     question = own_words(turn['question'], cfg['clients'][client].get('signature'))
