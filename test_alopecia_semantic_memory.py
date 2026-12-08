@@ -13,6 +13,7 @@ class SemanticTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
         self.folder=Path(self.tmp.name)
+        self.reranker=patch.object(sm,'reranker_digest',return_value='c'*64);self.reranker.start();self.addCleanup(self.reranker.stop)
         self.record={'step_id':'step-one','hypothesis':'Synthetic offline hypothesis',
                      'comparison':'Prior saved observation','created':'2026-12-08'}
         self.index={'version':1,'model_digest':MODEL_SHA,'dimension':2,
@@ -20,10 +21,10 @@ class SemanticTests(unittest.TestCase):
                     'hashes':{'step-one':sm.digest(self.record)}}
     def qualify(self):
         report={'passed':True,'split':'heldout','threshold':0.8,'model_digest':MODEL_SHA,
-                'implementation_sha256':sm.implementation_digest()}
+                'implementation_sha256':sm.implementation_digest(),'reranker_sha256':'c'*64}
         sm.write_json(self.folder/'benchmark.json',report)
         sm.write_json(self.folder/'qualification.json',{'enabled':True,'version':1,'threshold':0.8,
-                      'model_digest':MODEL_SHA,'benchmark_sha256':sm.digest(report)})
+                      'model_digest':MODEL_SHA,'reranker_sha256':'c'*64,'benchmark_sha256':sm.digest(report)})
     def test_disabled_never_contacts_any_model(self):
         with patch.object(sm,'call') as call:
             self.assertEqual(sm.lookup([self.record],'query',0,self.folder)[1]['status'],'disabled')
@@ -38,7 +39,7 @@ class SemanticTests(unittest.TestCase):
             self.assertEqual(sm.candidates([changed],'query',self.index),[])
     def test_threshold_abstention_and_service_failure(self):
         self.qualify()
-        with patch.object(sm,'model_digest',return_value=MODEL_SHA),patch.object(sm,'refresh',return_value=self.index),patch.object(sm,'candidates',return_value=[{'step_id':'step-one','score':0.79}]) as candidates:
+        with patch.object(sm,'model_digest',return_value=MODEL_SHA),patch.object(sm,'refresh',return_value=self.index),patch.object(sm,'ranked_candidates',return_value=[{'step_id':'step-one','score':0.79}]) as candidates:
             self.assertEqual(sm.lookup([self.record],'query',0,self.folder)[1]['status'],'abstained')
             candidates.return_value=[{'step_id':'step-one','score':0.9}]
             records,meta=sm.lookup([self.record],'query',0,self.folder)
@@ -97,6 +98,21 @@ class SemanticTests(unittest.TestCase):
         with patch.object(sm,'call') as call:
             self.assertEqual(sm.lookup([self.record],'query',0,self.folder)[1]['status'],'unavailable')
             call.assert_not_called()
+
+    def test_reranker_requires_verified_offline_output(self):
+        from types import SimpleNamespace
+        row={'step_id':'step-one','score':.9}
+        valid={'scores':[.8],'network_disabled':True,'model_sha256':'c'*64}
+        with patch.object(sm,'candidates',return_value=[row]),patch.object(sm.subprocess,'run') as run:
+            run.return_value=SimpleNamespace(returncode=0,stdout=json.dumps(valid))
+            self.assertEqual(sm.ranked_candidates([self.record],'query',self.index),[dict(row,score=.8)])
+            self.assertEqual(run.call_args.kwargs['timeout'],15)
+            for changes in ({'network_disabled':False},{'model_sha256':'wrong'},{'scores':[]},{'scores':[float('nan')]},{'scores':[True]}):
+                run.return_value=SimpleNamespace(returncode=0,stdout=json.dumps(dict(valid,**changes)))
+                with self.assertRaises(sm.Unavailable):sm.ranked_candidates([self.record],'query',self.index)
+            run.return_value=SimpleNamespace(returncode=1,stdout='private failure')
+            with self.assertRaisesRegex(sm.Unavailable,'^local_reranker_failed$'):
+                sm.ranked_candidates([self.record],'query',self.index)
 
     def test_no_external_endpoints_or_redirects(self):
         with self.assertRaises(sm.Unavailable):sm.call('https://example.com','/x',{'text':'private'})

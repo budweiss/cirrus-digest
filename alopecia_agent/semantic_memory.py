@@ -10,6 +10,8 @@ import json
 import math
 import re
 import socket
+import subprocess
+import sys
 import urllib.error
 import urllib.request
 import uuid
@@ -49,7 +51,7 @@ def digest(value):
 
 def implementation_digest():
     return digest({name: hashlib.sha256(Path(__file__).with_name(name).read_bytes()).hexdigest()
-                   for name in ('semantic_memory.py', 'notebook.py')})
+                   for name in ('semantic_memory.py', 'semantic_rerank.py', 'notebook.py')})
 
 
 def document(record):
@@ -189,6 +191,29 @@ def candidates(records, query, index, *, limit=MAX_RESULTS):
     return rows
 
 
+def reranker_digest():
+    manifest = Path.home() / 'model-serving/notebook-semantic/manifest.json'
+    return digest(json.loads(manifest.read_text()))
+
+
+def ranked_candidates(records, query, index):
+    rows = candidates(records, query, index, limit=20)
+    if not rows: return []
+    by_id = records_by_id(records)
+    packet = {'query': query, 'texts': [document(by_id[row['step_id']]) for row in rows]}
+    result = subprocess.run([sys.executable, str(Path(__file__).with_name('semantic_rerank.py'))],
+                            input=json.dumps(packet), capture_output=True, text=True, timeout=15)
+    if result.returncode != 0:
+        raise Unavailable('local_reranker_failed')
+    data = json.loads(result.stdout)
+    scores = data['scores']
+    if (data.get('network_disabled') is not True or data.get('model_sha256') != reranker_digest()
+            or len(scores) != len(rows) or any(type(v) not in (int, float) or not 0<=v<=1 for v in scores)):
+        raise Unavailable('invalid_reranker_result')
+    return sorted([{'step_id': row['step_id'], 'score': score} for row, score in zip(rows, scores)],
+                  key=lambda row: (-row['score'], row['step_id']))[:MAX_RESULTS]
+
+
 def qualified_policy(folder):
     policy = json.loads((Path(folder) / 'qualification.json').read_text())
     threshold = policy.get('threshold')
@@ -200,7 +225,9 @@ def qualified_policy(folder):
             or report.get('split') not in ('heldout', 'reserve')
             or report.get('threshold') != threshold
             or report.get('implementation_sha256') != implementation_digest()
-            or report.get('model_digest') != policy.get('model_digest')):
+            or report.get('model_digest') != policy.get('model_digest')
+            or report.get('reranker_sha256') != policy.get('reranker_sha256')
+            or policy.get('reranker_sha256') != reranker_digest()):
         raise Unavailable('qualification_evidence_mismatch')
     if model_digest() != policy.get('model_digest'):
         raise Unavailable('qualification_model_mismatch')
@@ -218,7 +245,7 @@ def lookup(records, query, offset, folder):
         policy = qualified_policy(folder)
         threshold = policy['threshold']
         index = refresh(records, folder)
-        rows = candidates(records, query, index)
+        rows = ranked_candidates(records, query, index)
         rows = [x for x in rows if x['score'] >= threshold]
         by_id = records_by_id(records)
         return [by_id[x['step_id']] for x in rows], {'status': 'matched' if rows else 'abstained',
