@@ -418,6 +418,11 @@ def reply_body(box, prompt, st, mp4_bytes, attached, link, sound, wall, run_id, 
         where = (f"It is {secs} seconds and {mb}, too big to attach.{capped} Download it here:\n{link}\n"
                  "That page is private: it opens only for you, after you sign in. "
                  "The clip stays there for 7 days.")
+    n = st.get("shots") or 1
+    if n > 1:  # S718: a clip longer than 5 s is made as shots of up to 5 s, so a line is not repeated
+        where += (f"\nIt was made as {n} shots of about {secs / n:g} seconds, joined in order, with each quoted "
+                  "line in one shot so it is spoken once. Each shot is drawn on its own, so faces and voices "
+                  "can change a little between shots.")
     took = ""
     if wall:
         took = f"It took {wall // 60} min {wall % 60} s from your email to the finished clip"
@@ -646,6 +651,9 @@ def selftest():
         ok("-time is not part of a subject-only prompt", prompt_of("VIDEO: a red kite -time 20", "") == "a red kite")
         capped = reply_body("CUMULUS", "p", done, 2048, True, "", {}, 200, "v-x", secs=60, asked=900)
         ok("a capped length is explained", "60 seconds with sound" in capped and "You asked for 900" in capped)
+        shot = reply_body("CUMULUS", "p", dict(done, shots=3), 2048, True, "", {}, 200, "v-x", secs=15)
+        ok("a clip made of shots says so (S718)", "made as 3 shots of about 5 seconds" in shot
+           and "shots" not in capped)
         quiet = reply_body("CUMULUS", "p", done, 2048, True, "",
                            {"ran": True, "rms": 0.0002, "want": [], "heard": ""}, 200, "v-x", secs=10)
         ok("a silent clip is not called 'with sound'",
