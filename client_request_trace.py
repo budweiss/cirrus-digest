@@ -129,6 +129,12 @@ def trace(root, row, memory_db, ledger_db, where=None):
     if turn and turn['meta'].get('manual_answer'):
         steps.append('Answered by a Cowork session: %s.' % turn['meta']['manual_answer'])
         out['answered_by'] = 'Cowork session'
+    # S718: a Cowork session may answer by hand with no conversation turn (Bill's Wren books, 12-07). Its
+    # Sent Mail close note names the session; without this the trace said "not answered yet".
+    if (not out.get('answered_by') and row['state'] == 'sent_verified'
+            and 'Cowork session' in (row['next_action'] or '')):
+        steps.append('Answered by a Cowork session: %s.' % row['next_action'])
+        out['answered_by'] = 'Cowork session'
     if (not out.get('answered_by') and turn and turn['state'] == 'delivered'
             and not turn['meta'].get('research_agent')):
         local = [s for s in (turn['meta'].get('stages') or {}).values() if isinstance(s, dict) and s.get('model')]

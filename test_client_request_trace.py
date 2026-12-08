@@ -71,6 +71,18 @@ class Trace(unittest.TestCase):
         self.assertEqual(t['answered_by'], 'Cowork session')
         self.assertIn('refused before the model ran (request exceeds qualified input size)', T.text(t))
 
+    def test_session_answer_without_a_turn_is_credited_only_from_its_close_note(self):
+        row = [1, 'client@example.test', 'Research', BODY, '<m9>']
+        intake_lifecycle.capture(self.root, row)
+        intake_lifecycle.update(self.root, row, 'sent_verified', 'delivery-review', 'done',
+                                {'client': 'bill', 'sent_receipt': 'r'})
+        self.assertIn('Answered by: not answered yet', T.text(T.collect(self.root)[0]))
+        intake_lifecycle.update(self.root, row, 'sent_verified', 'delivery-review',
+                                'completed with actual Sent Mail proof (Cowork session S718, by hand)', {'sent_receipt': 'r'})
+        t = T.collect(self.root)[0]
+        self.assertEqual(t['answered_by'], 'Cowork session')
+        self.assertIn('Answered by a Cowork session: completed with actual Sent Mail proof', T.text(t))
+
     def test_thread_hold_worker_owner_and_unanswered(self):
         turn, row = self.request(meta={'reason': "This client thread is awaiting Buddy's review."}, state='needs_review')
         intake_lifecycle.update(self.root, row, 'blocked_on_evidence', 'cowork', 'needs web research',
