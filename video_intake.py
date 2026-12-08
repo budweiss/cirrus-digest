@@ -32,6 +32,7 @@ link or .mp file back to my email address?"
   from intake_senders.json by index at send time).
 """
 import hashlib
+import html
 import json
 import os
 import re
@@ -57,7 +58,8 @@ WAIT_HOURS = 26                                      # a "wait for the window" c
 SUBJECT_RE = re.compile(r"^\s*video\b\s*:?\s*(.*)$", re.I | re.S)
 TIME_RE = re.compile(r"(?:^|\s)(?:--?time|-t)\s+(\d{1,4})s?(?=[\s.,;!?)]|$)", re.I)  # Buddy's create_video option
 REPLY_RE = re.compile(r"^\s*(?:re\s*:\s*)+(video\b.*)$", re.I | re.S)  # a reply to a clip = a change
-RUN_RE = re.compile(r"\bv-\d{8}-\d{6}-[0-9a-f]{6}\b")  # "Request v-..." in the quoted result email
+RUN_RE = re.compile(r"\bv-\d{8}-\d{6}-[0-9a-f]{6}\b")
+HTML_RE = re.compile(r"<(?:!doctype|html|head|body)\b", re.I)  # intake appends the HTML alternative  # "Request v-..." in the quoted result email
 MAX_SECONDS = 60                                     # the page's limit
 SILENT_RMS = 0.005                                   # below this the sound check calls the soundtrack silent
 ADDR_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
@@ -106,6 +108,18 @@ def prompt_of(subject, body):
     text = TIME_RE.sub(" ", m.group(1)).strip() if m else ""
     if not text:
         text = (body or "").replace("\r", "")
+        # S718: intake hands over every body alternative, plain text then the raw HTML copy. The HTML's
+        # quoted attributes ("message body", "text/html; charset=utf-8") became lines the clip had to
+        # speak, and Buddy's 30-second trailer request was never made. Keep the plain text; an
+        # HTML-only email keeps only its visible text.
+        cut = HTML_RE.search(text)
+        if cut and text[:cut.start()].strip():
+            text = text[:cut.start()]
+        elif cut:
+            text = re.sub(r"<(head|style|script)\b.*?</\1\s*>", " ", text, flags=re.I | re.S)
+            text = re.sub(r"<br\s*/?>|</(?:p|div)\s*>", "\n", text, flags=re.I)
+            text = html.unescape(re.sub(r"<[^>]+>", " ", text)).replace("\xa0", " ")
+            text = "\n".join(" ".join(l.split()) for l in text.split("\n"))
         text = re.split(r"(?:^|\s)(?:--\s|Sent from my |Get Outlook for |On [^\n]{4,80} wrote:)", text, maxsplit=1)[0]
         text = "\n".join(l for l in text.split("\n") if not l.lstrip().startswith(">")).strip()
     return text[:3000]
@@ -571,6 +585,14 @@ def selftest():
         ok("the subject's description wins over the body (Buddy, 12-07)",
            prompt_of("VIDEO a red kite -time 15", "Five unrelated words here.") == "a red kite")
         ok("an empty body uses the subject", prompt_of("VIDEO: a red kite", "  ") == "a red kite")
+        mime = ('A cat says "Hello there." on a sofa.\n\n<html aria-label="message body">\n<head>\n'
+                '<meta http-equiv="Content-Type" content="text/html; charset=utf-8">\n</head>\n'
+                '<body style="overflow-wrap: break-word;"><font size="4">A cat says "Hello there." on a sofa.'
+                '</font></body></html>')
+        ok("the HTML copy of the body never joins the prompt (S718, 12-07)",
+           prompt_of("VIDEO -time 30", mime) == 'A cat says "Hello there." on a sofa.')
+        ok("an HTML-only body keeps only its visible text",
+           prompt_of("VIDEO", mime[mime.index("<html"):]) == 'A cat says "Hello there." on a sofa.')
         launched = []
         fake_popen = lambda args, **k: launched.append(args)
         run_id = start_job(r, "VIDEO: a dog", "A dog barks twice.", popen=fake_popen)
