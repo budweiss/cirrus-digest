@@ -259,9 +259,12 @@ def compose(memory, row, models, sources=None):
     signal = feedback(row["question"])
     if thread_held:
         return hold(memory, row, "This client thread is awaiting Buddy's review.", requires_buddy=True)
-    if len(previous_answers) >= 2 and signal == "no_progress":
+    # S718: repeat-answer checks are for replies. A fresh email that reuses a subject
+    # (Bill titles separate asks "Research") got the stock question, not an answer (12-07).
+    repeat = len(previous_answers) >= 2 and row["meta"].get("reply") is not False
+    if repeat and signal == "no_progress":
         return hold(memory, row, "Repeated answers are not making headway; Buddy review required.", requires_buddy=True)
-    if len(previous_answers) >= 2 and signal == "unknown":
+    if repeat and signal == "unknown":
         if any(x["meta"].get("progress_check") and x["created"] > reviewed_at for x in memory.history(row)):
             return hold(memory, row, "Progress remains unclear after the clarification; Buddy review required.", requires_buddy=True)
         return memory.update(row["id"], state="ready",
@@ -358,7 +361,8 @@ def intake_record(root, rec, subject, privacy):
     return cm.Memory(root).add(owner="intake", client=rec["requester"], project=project,
         thread=client_promises.thread_key(subject), message_id=rec["message_id"],
         question=task_solver.strip_quoted_reply(rec.get("conversation_body") or rec.get("body_head") or rec.get("title") or "(empty)"),
-        privacy=privacy, state="observed", meta={"kind": rec.get("kind", ""), "request_origin": rec["message_id"].split("#information-recovery-",1)[0]})
+        privacy=privacy, state="observed", meta={"kind": rec.get("kind", ""), "request_origin": rec["message_id"].split("#information-recovery-",1)[0],
+                                                 "reply": bool(client_promises._RE_PREFIX_RX.match(subject or ""))})
 
 
 def solve_and_answer(rec, creds, to_addr, subject):

@@ -289,6 +289,24 @@ class WorkflowTests(MemoryTests):
         result = aw.compose(self.m, self.add('e', question='Still wrong, the same answer again.'), FakeModels([]), SOURCE)
         self.assertEqual(result['state'],'needs_review')
 
+    def test_fresh_email_reusing_a_subject_is_answered_not_progress_checked(self):
+        # S718 (12-07 23:40): Bill's new "Research" email joined his old "Research" thread
+        # and got only the stock question. A "Re:" reply in that thread still gets it.
+        rec = {"requester": "fixture-client", "projects": ["synthetic"], "kind": "answer"}
+        for n in ("a", "b"):
+            row = aw.intake_record(self.root, dict(rec, message_id=n, body_head="Old ask " + n), "Research", "CLOUD_ALLOWED")
+            self.m.update(row["id"], state="delivered", answer="Earlier answer " + n, meta={"delivery_confirmed": True})
+        fresh = aw.intake_record(self.root, dict(rec, message_id="c", body_head="When is the planning meeting?"),
+                                 "Research", "CLOUD_ALLOWED")
+        self.assertIs(fresh["meta"]["reply"], False)
+        result = aw.compose(self.m, fresh, FakeModels([("ollama", output()), ("ollama", output())]), SOURCE)
+        self.assertEqual(result["state"], "ready")
+        self.assertNotIn("progress_check", result["meta"])
+        reply = aw.intake_record(self.root, dict(rec, message_id="d", body_head="What about this instead?"),
+                                 "Re: Research", "CLOUD_ALLOWED")
+        self.assertIs(reply["meta"]["reply"], True)
+        self.assertTrue(aw.compose(self.m, reply, FakeModels([]), SOURCE)["meta"]["progress_check"])
+
     def test_genuine_progress_is_not_stopped_by_turn_count(self):
         for n in range(4):
             row = self.add(str(n))
