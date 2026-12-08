@@ -229,6 +229,11 @@ def target(case):
     if case['id'] in CASE_TARGETS:
         return CASE_TARGETS[case['id']]
     job = case.get('job')
+    if job == 'model_health':
+        sample = case.get('sample') or case.get('title') or ''
+        if 'PAID repl(ies) returned NO text' in sample:
+            tasks = sorted(set(re.findall(r'([\w:.-]+) \[[\w.-]+\] x\d+', sample)))
+            return 'reported-model-route:' + ','.join(tasks or ['unknown'])
     if job == 'jobs_check':
         m = REPORTED_RE.match(case.get('sample') or case.get('title') or '')
         if m:

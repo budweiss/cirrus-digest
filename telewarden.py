@@ -371,7 +371,7 @@ def norm(s):
 # S685: Skywarden's full all-clears say "nothing overdue", "no failed units".
 ZERO_RE = re.compile(r"(?i)\b(?:0|no|nothing|none) (?:[\w-]+ )?(?:overdue|fail\w*|errors?|warn\w*|missing|stale|expired)(?:\(s\))?")
 # S624: Skywarden's "billsnow: NOT actually stalled" all-clear made three cases.
-NOT_RE = re.compile(r"(?i)\bnot (?:actually |really )?(?:stalled|stale|failing|down|missing|overdue|degraded)\b")
+NOT_RE = re.compile(r"(?i)\bnot (?:actually |really )?(?:a (?:systemd )?failure|an? error|stalled|stale|failing|down|missing|overdue|degraded)\b")
 
 
 def _clip(s, n):
@@ -448,7 +448,21 @@ def sky_items(text):
                 parts[-1] += " " + x
             else:
                 parts.append(x)
-    return [x for x in parts if _warns(x) and not SKY_ALLCLEAR_RE.search(x)][:20]
+    return [x for x in parts if sky_warning(x)][:20]
+
+
+def sky_warning(text):
+    # A healthy service may still have unfinished requests. Only discard the
+    # superseded diagnosis before an explicit all-clear, not the remaining work.
+    clear = SKY_ALLCLEAR_RE.search(text)
+    remaining = text
+    if clear and re.search(r"(?i)\bflagged\b", text[:clear.start()]):
+        # Only the flagged diagnosis in this clause is superseded. Independent
+        # failures earlier in the finding must survive a later service all-clear.
+        prefix = re.split(r";|\.\s+", text[:clear.start()])
+        remaining = "; ".join(prefix[:-1]) + text[clear.end():]
+    return bool(_warns(remaining) or re.search(
+        r"(?i)\b[1-9]\d* (?:blocked_no_worker requests|open tickets)\b", text))
 
 
 def warning_items(text):
@@ -599,6 +613,11 @@ def touch_case(cases, cid, row, item, now, cache, notices):
             c["status"] = "needs-buddy"
             c["history"].append({"t": now, "status": "needs-buddy",
                                  "note": "came back after going quiet; already reported, no new message"})
+    # Keep the latest occurrence as evidence; old deliveries cannot overwrite it.
+    if row["t"] >= c["last"] and not c.get("private") and not (k and k.get("nosample")):
+        c["sample"] = item[:500]
+        if not k:
+            c["title"] = _clip(item, 120)
     c["count"] += 1
     c["last"] = max(c["last"], row["t"])
     d = _day(row["t"])

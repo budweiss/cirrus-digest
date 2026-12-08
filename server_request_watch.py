@@ -174,6 +174,44 @@ def poll(root, host, now=None):
             return report
 
 
+def notify_changes(root, host, report, send):
+    """Reserve each request/reason once, including uncertain sends, under a lock.
+
+    Removing an item or returning to an already reported reason is not a new
+    decision. New reasons still surface. No client text enters the notice.
+    """
+    folder = root / STATE
+    with (folder / 'notice.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        marker = folder / 'notice.json'
+        old = json.loads(marker.read_text()) if marker.exists() else {}
+        alerts = [i for i in report['items'] if i['reason'] not in
+                  ('worker_active', 'worker_busy', 'state_changed')]
+        fingerprint = hashlib.sha256(json.dumps(alerts, sort_keys=True).encode()).hexdigest()
+        entries = old.get('entries', {})
+        # An exact legacy snapshot proves these items were already attempted.
+        if 'entries' not in old and old.get('fingerprint') == fingerprint:
+            for i in alerts:
+                entries[i['id'] + ':' + i['reason']] = old.get('state', 'delivery_unknown')
+        fresh = [i for i in alerts if i['id'] + ':' + i['reason'] not in entries]
+        state = {'version': 2, 'entries': entries, 'at': time.time()}
+        # Preserve a legacy ambiguous send even if the request set has changed.
+        state['legacy_uncertain'] = old.get('legacy_uncertain', False) or (
+            'entries' not in old and old.get('state') == 'delivery_unknown')
+        for i in fresh:
+            entries[i['id'] + ':' + i['reason']] = 'delivery_unknown'
+        atomic_json(marker, state)
+        if fresh:
+            accepted = send('Server request review on %s: %d new or changed item(s). %s. '
+                            'Private details remain on the server.' %
+                            (host, len(fresh), ', '.join(sorted({i['reason'] for i in fresh}))))
+            if accepted:
+                for i in fresh:
+                    entries[i['id'] + ':' + i['reason']] = 'accepted_by_health_route'
+                atomic_json(marker, state)
+        return state['legacy_uncertain'] or 'delivery_unknown' in entries.values()
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--host', required=True, choices=LIMITS)
@@ -188,22 +226,8 @@ def main():
             import job_status
             job_status.STATUS_PATH = root / 'logs/jobs-status.json'
             job_status.record('serverrequestwatch', True, 'open=%d; server-local review status available' % report['open'])
-            # Existing health route, fixed metadata only. One alert per changed
-            # set; reserve before sending so ambiguous delivery is never retried.
-            alerts = [i for i in report['items'] if i['reason'] not in ('worker_active', 'worker_busy', 'state_changed')]
-            fingerprint = hashlib.sha256(json.dumps(alerts, sort_keys=True).encode()).hexdigest()
-            marker = root / STATE / 'notice.json'
-            old = json.loads(marker.read_text()) if marker.exists() else {}
-            if alerts and old.get('fingerprint') != fingerprint:
-                atomic_json(marker, {'fingerprint': fingerprint, 'state': 'delivery_unknown', 'at': time.time()})
-                from vendor_mail_watch import telegram
-                accepted = telegram('Server request review on %s: %d item(s). %s. Private details remain on the server.' %
-                         (args.host, len(alerts), ', '.join(sorted({i['reason'] for i in alerts}))))
-                if accepted:
-                    atomic_json(marker, {'fingerprint': fingerprint, 'state': 'accepted_by_health_route', 'at': time.time()})
-            elif not alerts and old:
-                atomic_json(marker, {'fingerprint': fingerprint, 'state': 'clear', 'at': time.time()})
-            if marker.exists() and json.loads(marker.read_text()).get('state') == 'delivery_unknown':
+            from vendor_mail_watch import telegram
+            if notify_changes(root, args.host, report, telegram):
                 job_status.record('serverrequestwatch', False, 'health notice delivery uncertain; inspect local notice ledger')
         print(json.dumps(report))
         return 0
