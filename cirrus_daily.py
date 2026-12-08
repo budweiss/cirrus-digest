@@ -1816,7 +1816,9 @@ Referenced: [name 1], [name 2], ...
 IMPORTANT: Only add this line if you can name something specific. If nothing is named, do not write this line at all — not "Referenced: None", not "Referenced: N/A", not "Referenced: nothing". Simply end your response without it.
 
 Only add a "→ CIRRUS NOTE:" bullet if this content mentions something CONCRETELY actionable for CIRRUS itself — for example: a specific Ollama model to pull by name (with its model string), a specific Python package to install, a specific RSS feed or newsletter URL worth adding to sources.json, or a specific code change to make. For open-source models, if one is named and seems worth tracking locally, note it by exact model name. For AI tool comparisons, only add a CIRRUS NOTE if there is a specific workflow recommendation worth logging.
-DO NOT add a CIRRUS NOTE for: general AI trend observations, content descriptions, podcast themes, vague suggestions like "consider monitoring more sources", or source attribution lines. Most items should have NO CIRRUS NOTE — only add one when there is a specific, named action."""
+DO NOT add a CIRRUS NOTE for: general AI trend observations, content descriptions, podcast themes, vague suggestions like "consider monitoring more sources", or source attribution lines. Most items should have NO CIRRUS NOTE — only add one when there is a specific, named action.
+
+FINAL OUTPUT CHECK: Your first characters must be exactly one of [LOCAL], [CLOUD], [BOTH], [UNSPECIFIED], or [LOW-AI-RELEVANCE], immediately followed by the summary. No preamble or heading. A concrete AI product or model remains AI-relevant even if its price is mentioned. Local deployment only = [LOCAL]; hosted-only AI service = [CLOUD]; explicitly both = [BOTH]; deployment not stated = [UNSPECIFIED]. Use [LOW-AI-RELEVANCE] only when there is no direct AI technological development. Do not omit the tag."""
 
     summary = ollama_summarize(prompt)
     # Strip any "Referenced: None/N/A/nothing" lines qwen produces despite instructions
