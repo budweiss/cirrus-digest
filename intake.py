@@ -313,7 +313,10 @@ def attachment_names(msg) -> list:
     names = []
     if not msg.is_multipart():
         return names
+    from mail_attachment_handoff import signature_logo
     for part in msg.walk():
+        if signature_logo(part, msg):
+            continue
         ctype = part.get_content_type()
         if ctype in ("text/plain", "text/html", "multipart/mixed",
                      "multipart/alternative", "multipart/related"):
@@ -365,7 +368,10 @@ def attachment_info(msg) -> list:
     info = []
     if not msg.is_multipart():
         return info
+    from mail_attachment_handoff import signature_logo
     for part in msg.walk():
+        if signature_logo(part, msg):
+            continue
         ctype = part.get_content_type()
         if ctype in ("text/plain", "text/html", "multipart/mixed",
                      "multipart/alternative", "multipart/related"):

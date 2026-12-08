@@ -17,7 +17,11 @@ class LogoTests(unittest.TestCase):
             folder=Path(root)/'data/intake-lifecycle';folder.mkdir(parents=True)
             (folder/('a'*64+'.eml')).write_bytes(msg.as_bytes())
             with patch.object(M,'SIGNATURE_LOGOS',{hashlib.sha256(b'known-logo').hexdigest()}):
-                return M.inventory(root,'a'*64)
+                result = M.inventory(root,'a'*64)
+                import intake
+                self.assertEqual(intake.attachment_names(msg), [a['name'] for a in result['attachments']])
+                self.assertEqual([a['name'] for a in intake.attachment_info(msg)], [a['name'] for a in result['attachments']])
+                return result
 
     def test_verified_inline_logo_excluded(self):
         self.assertEqual(self.check_mail(), {'state':'checked','attachments':[]})
