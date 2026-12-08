@@ -121,7 +121,9 @@ def assess(root, row, now, ledger, host):
                 ('requires_buddy', 'progress_check', 'delivery_confirmed')):
             return recover_ready(root, row['id'], row, turn, ledger, host, now)
         if turn['state'] == 'needs_review':
-            return 'saved_attempt_review_required'
+            # S710 file handoff: no model ran, so there is no saved attempt to review.
+            return ('attachment_review_required' if evidence.get('attachment_handoff')
+                    else 'saved_attempt_review_required')
     return 'capability_review_required'
 
 

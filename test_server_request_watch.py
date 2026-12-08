@@ -66,6 +66,18 @@ class WatchTests(unittest.TestCase):
         for _ in range(2):self.assertEqual(self.poll()['items'][0]['reason'],'saved_attempt_review_required')
         self.assertEqual(before,self.snapshot());self.assertEqual(turn,self.memory.get(self.aid))
 
+    def test_attachment_handoff_is_not_called_a_saved_attempt(self):
+        # S720: Bill's 12-07 handoff (no model run) was reported as saved_attempt_review_required.
+        self.ready('needs_review')
+        life.update(self.root,self.row,'blocked_no_worker','cowork',
+                    'request needs a research/file/tool worker; reconcile full mail and assign',
+                    {'attachment_handoff':{'reason':'attachment_requires_file_worker','attachment_count':1,
+                                           'original_mime_retained':True,'model_attempt_started':False}})
+        before=self.snapshot()
+        for _ in range(2):self.assertEqual(self.poll()['items'][0]['reason'],'attachment_review_required')
+        self.assertEqual(before,self.snapshot())
+        self.assertEqual([r['category'] for r in cb.eligible(self.root)],['capability_unavailable'])
+
     def test_capability_gap_is_real_blocker_and_not_closed(self):
         before=self.snapshot()
         self.assertEqual(self.poll()['items'][0]['reason'],'capability_review_required')
