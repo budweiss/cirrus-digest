@@ -76,7 +76,7 @@ def _step_view(s):
             **{k:str(s.get(k,''))[:240] for k in ('hypothesis','comparison','uncertainties','falsifier','next_step')}}
 
 
-def memory(query='', offset=0):
+def memory(query='', offset=0, *, local_semantic=False):
     """Paged notebook read, bounded to MEMORY_CHAR_CAP (S513).
 
     S377 bounded step text but transitions, handoffs and model reviews still
@@ -88,7 +88,13 @@ def memory(query='', offset=0):
     """
     if not isinstance(query,str) or len(query)>200 or not isinstance(offset,int) or offset<0:
         raise ValueError('invalid_memory_request')
-    matches=[s for s in steps() if query.lower() in json.dumps(s,ensure_ascii=False).lower()]
+    records = steps()
+    matches=[s for s in records if query.lower() in json.dumps(s,ensure_ascii=False).lower()]
+    semantic = None
+    # Existing cloud-coordinator callers never opt into this server-local data path.
+    if local_semantic and query.strip() and not matches:
+        from alopecia_agent import semantic_memory
+        matches, semantic = semantic_memory.lookup(records, query, offset, r.STATE / 'semantic-search')
     history=r.load(r.STATE/'searches.json', [])
     events=r.load(r.STATE/'avenue-events.json', [])
     handoffs=r.load(r.STATE/'handoffs.json', [])
@@ -110,6 +116,8 @@ def memory(query='', offset=0):
          'sources':config()['source_sites'],
          'record_complete_on_disk':'read-side bound; retrieve_research_source for verbatim quotes, consult_research_models for the full cached review',
          'scope':'Hypotheses, comparisons and study context are unreviewed; model agreement is not evidence.'}
+    if semantic is not None:
+        out['retrieval'] = semantic
     while len(json.dumps(out,ensure_ascii=False))>MEMORY_CHAR_CAP and out['steps']:
         out['steps'].pop();out['next_offset']=offset+len(out['steps'])
     return out
