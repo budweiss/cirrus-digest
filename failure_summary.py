@@ -115,7 +115,16 @@ def newest(root=None, n=6):
     return out
 
 
+def selftest():
+    """Run synthetic privacy and classification regressions; never read live reports."""
+    import unittest
+    suite = unittest.defaultTestLoader.loadTestsFromName('test_failure_summary')
+    return unittest.TextTestRunner(verbosity=1).run(suite).wasSuccessful()
+
+
 def main(argv):
+    if argv == ['--selftest']:
+        return 0 if selftest() else 1
     if argv[:1] != ['--show'] or len(argv) > 2 or (len(argv) == 2 and not argv[1].isdigit()):
         print(__doc__.strip().splitlines()[-1])
         return 2

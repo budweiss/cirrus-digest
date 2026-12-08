@@ -376,22 +376,33 @@ def notify(msg, creds):
 def parse_brief(path):
     """A brief is markdown: prose is the question, '- ' lines are requirements."""
     q, reqs = [], []
-    for line in open(path):
-        s = line.strip()
-        if s.startswith("- ") or s.startswith("* "):
-            reqs.append(s[2:].strip())
-        elif s and not s.startswith("#"):
-            q.append(s)
+    with open(path) as brief:
+        for line in brief:
+            s = line.strip()
+            if s.startswith("- ") or s.startswith("* "):
+                reqs.append(s[2:].strip())
+            elif s and not s.startswith("#"):
+                q.append(s)
     return " ".join(q), reqs
+
+
+def selftest():
+    """Exercise deterministic decisions without credentials, network or model calls."""
+    import unittest
+    suite = unittest.defaultTestLoader.loadTestsFromName('test_research_task')
+    return unittest.TextTestRunner(verbosity=1).run(suite).wasSuccessful()
 
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--selftest", action="store_true")
     ap.add_argument("--brief")
     ap.add_argument("--question")
     ap.add_argument("--requirement", action="append", default=[])
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
+    if a.selftest:
+        return 0 if selftest() else 1
 
     if a.brief:
         question, requirements = parse_brief(a.brief)

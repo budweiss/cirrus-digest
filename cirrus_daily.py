@@ -1788,6 +1788,8 @@ Summarize the following article for a daily digest. Focus on:
 - Any actionable recommendations or insights
 - Notable trends
 
+Start each AI-relevant summary with exactly one applicability tag, based only on explicit evidence in the supplied article: [LOCAL] for tools or techniques usable on owned machines; [CLOUD] for hosted-only services or cloud-only infrastructure; [BOTH] when the source explicitly covers both local and hosted use; [UNSPECIFIED] when deployment or applicability is not established. Open-source alone does not establish local usability, and cloud-hosted does not mean enterprise-only. Do not infer deployment support from past knowledge. For low-AI-relevance content, use only the existing [LOW-AI-RELEVANCE] prefix instead of an applicability tag.
+
 When AI coding tools are compared or discussed (e.g. Claude Code, Codex, Cursor, Copilot, Aider, Devin), highlight the nuanced differences between them — specifically around task clarity requirements, how much context or specification each tool needs, agent management style (autonomous vs. guided), and how they handle multi-file or multi-step tasks. Do not flatten them into "all are similar" — the differences matter for choosing the right tool for the right job.
 
 When open-source AI model adoption is mentioned, emphasize the trend of businesses and developers moving toward running models locally (Ollama, llama.cpp, LM Studio, vLLM) to avoid proprietary API dependency, data privacy concerns, and ongoing cost. If a specific open-source model is named, note its size, architecture, and benchmark performance if mentioned.
