@@ -94,6 +94,40 @@ class Trace(unittest.TestCase):
         intake_lifecycle.update(self.root, row2, 'working', 'lesson_build', 'lesson job builds', {'client': 'alyssa'})
         self.assertIn('lesson-build worker', [x for x in T.collect(self.root) if x['client'] == 'alyssa'][0]['answered_by'])
 
+    def test_handoff_reason_is_a_fixed_code_that_survives_the_answer(self):
+        # S722: the weekly recap counts why client requests went to a person.
+        cases = {
+            '<a1>': {'attachment_handoff': {'reason': 'attachment_requires_file_worker', 'attachment_count': 1}},
+            '<a2>': {'media_handoff': {'reason': 'media_requires_video_or_audio_worker'}},
+            '<a3>': {'research_agent': {'outcome': 'stuck', 'reason': 'PRIVATE free text from a model'}},
+        }
+        for mid, extra in cases.items():
+            _, row = self.request(mid=mid)
+            intake_lifecycle.update(self.root, row, 'blocked_no_worker', 'cowork', 'x', dict({'client': 'bill'}, **extra))
+        _, row = self.request(mid='<a4>')
+        intake_lifecycle.finish(self.root, row, {'kind': 'deliverable', 'requester': 'bill', 'document_build': 'y'})
+        _, row = self.request(mid='<a5>')
+        intake_lifecycle.finish(self.root, row, {'kind': 'other', 'requester': 'bill'})
+        _, plain = self.request(mid='<a6>')
+        intake_lifecycle.update(self.root, plain, 'noted', 'intake', 'thanks', {'client': 'bill'})
+        # A person answered the document request; its reason is still counted.
+        key = intake_lifecycle.identity(row[1], '<a4>')
+        intake_lifecycle.update(self.root, [1, row[1], 'Research', BODY, '<a4>'], 'sent_verified', 'delivery-review',
+                                'answered by a Cowork session', {'sent_receipt': 'r'})
+        shadow = self.root / 'data/attachment-shadow'
+        shadow.mkdir(parents=True)
+        first = intake_lifecycle.identity(row[1], '<a1>')
+        (shadow / (first + '.json')).write_text(json.dumps({'status': 'drafted', 'draft': {'reply': BODY}}))
+        got = {t['id']: t for t in T.collect(self.root)}
+        codes = sorted(t['handoff'] or '' for t in got.values())
+        self.assertEqual(codes, ['', 'attachment_requires_file_worker', 'document_build', 'media_requires_video_or_audio_worker',
+                                 'research_stuck', 'worker_unavailable'])
+        self.assertEqual(got[first[:16]]['attachment_shadow'], 'drafted')
+        self.assertEqual(got[key[:16]]['state'], 'sent_verified')
+        self.assertEqual(got[key[:16]]['handoff'], 'document_build')
+        printed = json.dumps(list(got.values()))
+        self.assertNotIn('PRIVATE', printed)
+
     def test_update_writes_owner_only_files_and_skips_buddy(self):
         _, row = self.request(client='buddy')
         intake_lifecycle.update(self.root, row, 'noted', 'intake', 'x', {'client': 'buddy'})

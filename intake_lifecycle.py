@@ -171,10 +171,12 @@ def finish(root, row, rec):
     elif rec.get('document_build'):
         # Text preparation reads only the body, never the attached file.
         state, owner, action = 'blocked_no_worker', 'cowork', 'build from the attached file needs a session; assign'
+        evidence['handoff'] = 'document_build'      # S722: kept for the weekly hand-off count
     elif rec.get('kind') in ('feedback','deliverable','confirmation','build'):
         state, owner, action = 'queued_preparation', 'client_request_prepare', 'check text capability and prepare local draft'
     else:
         state, owner, action = 'blocked_no_worker', 'cowork', 'assign capable worker after full-mail reconciliation'
+        evidence['handoff'] = 'worker_unavailable'
     update(root, row, state, owner, action, evidence)
 
 

@@ -27,6 +27,24 @@ WORKERS = {'lesson_build': 'the lesson-build worker', 'contact_list': 'the conta
            'project-research': "the research-topic queue (answered in the client's daily digest)",
            'video_intake': 'the video worker', 'client_request_prepare': 'the text-preparation worker'}
 FIXED_REFUSALS = ('request exceeds qualified input size',)
+# S722: intake's own hand-offs, by their next action (newer rows also carry evidence['handoff']).
+HANDOFF_ACTIONS = {'build from the attached file needs a session; assign': 'document_build',
+                   'assign capable worker after full-mail reconciliation': 'worker_unavailable'}
+
+
+def handoff(evidence, state, action):
+    """S722 (Buddy 12-08, weekly count of hand-off reasons): why the request went to a
+    person, as a fixed code, never free text. None when it was never handed off."""
+    for key in ('attachment_handoff', 'media_handoff'):
+        if isinstance(evidence.get(key), dict):
+            return ''.join(ch for ch in str(evidence[key].get('reason') or key) if ch.isalnum() or ch == '_')[:60]
+    if (evidence.get('research_agent') or {}).get('outcome') == 'stuck':
+        return 'research_stuck'
+    if evidence.get('handoff') in HANDOFF_ACTIONS.values():
+        return evidence['handoff']
+    if state == 'blocked_no_worker':
+        return HANDOFF_ACTIONS.get(action, 'other')
+    return None
 
 
 def host():
@@ -87,6 +105,13 @@ def trace(root, row, memory_db, ledger_db, where=None):
            'subject': (payload[2] if len(payload) > 2 else '').strip(),
            'arrived': datetime.fromtimestamp(row['created']).strftime('%a %Y-%m-%d %H:%M'),
            'state': row['state'], 'owner': row['owner'], 'next_action': row['next_action'], 'steps': []}
+    out['handoff'] = handoff(evidence, row['state'], row['next_action'])
+    shadow = Path(root) / 'data/attachment-shadow' / (row['id'] + '.json')
+    if out['handoff'] and shadow.exists():          # S722: the local file draft's status code only
+        try:
+            out['attachment_shadow'] = str(json.loads(shadow.read_text()).get('status'))[:40]
+        except (OSError, ValueError, AttributeError):
+            out['attachment_shadow'] = 'incomplete'
     steps = out['steps']
     steps.append('Arrived on %s; intake logged it.' % where)
     turn = None

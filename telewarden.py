@@ -648,19 +648,22 @@ def touch_case(cases, cid, row, item, now, cache, notices):
     return c
 
 
-def read_client_traces():
-    """Client requests of the last CLIENT_DAYS on both boxes (metadata and subjects only).
-    A box that cannot be read adds nothing; its outbox source alarm covers that."""
-    cmd = f"client_request_trace.py report --json --days {CLIENT_DAYS}"
+def read_client_traces(days=CLIENT_DAYS, failed=None):
+    """Client requests of the last `days` on both boxes (metadata and subjects only).
+    A box that cannot be read adds nothing; its outbox source alarm covers that.
+    S722: a caller that must say so passes a list; unread boxes are named in it."""
+    cmd = f"client_request_trace.py report --json --days {days}"
     out = []
-    for argv in ([sys.executable] + cmd.split(),
-                 SSH + ["-n", C1, "cd cirrus-digest && .venv/bin/python3 " + cmd]):
+    for box, argv in (("CIRRUS", [sys.executable] + cmd.split()),
+                      ("CUMULUS1", SSH + ["-n", C1, "cd cirrus-digest && .venv/bin/python3 " + cmd])):
         try:
             r = subprocess.run(argv, capture_output=True, text=True, timeout=90, cwd=HERE)
-            if r.returncode == 0:
-                out += [t for t in json.loads(r.stdout or "[]") if isinstance(t, dict)]
+            if r.returncode != 0:
+                raise RuntimeError(r.returncode)
+            out += [t for t in json.loads(r.stdout or "[]") if isinstance(t, dict)]
         except Exception:  # noqa: BLE001
-            pass
+            if failed is not None:
+                failed.append(box)
     return out
 
 
@@ -804,7 +807,8 @@ def run_pass(readers=None, now=None, send=None, record=None, clients=None):
         renew_leases(health, now)
     for n in notices:
         notify(n, send=send, now=now, capped="[tw-client-" not in n)
-    maybe_weekly(now, send=send)
+    maybe_weekly(now, send=send,
+                 traces=(lambda failed: read_client_traces(WEEKLY_TRACE_DAYS, failed)) if production else None)
     bad = [s for s, h in health.items()
            if h.get("err_since") and now - h["err_since"] > SOURCE_ALARM_H * 3600]
     summary = (f"{sum(counts.values())} new row(s) "
@@ -885,7 +889,54 @@ def _last_boundary(now):
     return b.timestamp()
 
 
-def weekly_text(since, now):
+# S722 (Buddy 12-08, "Yes, add it"): the weekly count of why client requests went to a
+# person. A reason that keeps coming back is a candidate for a new capability.
+HANDOFF_WORDS = {
+    "attachment_requires_file_worker": "File attached",
+    "mime_unavailable": "Original email could not be found",
+    "mime_unreadable": "Original email could not be read",
+    "mime_too_large": "Original email too large to check",
+    "media_requires_video_or_audio_worker": "Asked for video or audio",
+    "research_stuck": "Research agent could not answer",
+    "document_build": "Document to build from a file",
+    "worker_unavailable": "No worker for that kind of request",
+    "other": "Other",
+}
+HANDOFF_REPEAT = 3
+WEEKLY_TRACE_DAYS = 8                    # a week plus a margin; handoff_lines keeps the week
+
+
+def handoff_lines(traces, since, now, unread=()):
+    """Codes and counts only: no subjects, client names or reasons in free text."""
+    counts, drafts = {}, {}
+    for t in traces:
+        try:
+            arrived = time.mktime(time.strptime(t["arrived"], "%a %Y-%m-%d %H:%M"))
+        except (KeyError, TypeError, ValueError):
+            continue
+        code = t.get("handoff")
+        if not code or not since <= arrived <= now:
+            continue
+        counts[code] = counts.get(code, 0) + 1
+        if t.get("attachment_shadow"):
+            k = "written" if t["attachment_shadow"] == "drafted" else "not written"
+            drafts[k] = drafts.get(k, 0) + 1
+    out = []
+    if counts:
+        out.append(f"\nHanded to a person ({sum(counts.values())}):")
+        for code, n in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])):
+            words = HANDOFF_WORDS.get(code, code.replace("_", " "))
+            out.append(f"- {words}: {n}" + (" (keeps coming back: worth building for)" if n >= HANDOFF_REPEAT else ""))
+        if drafts:
+            out.append("- Local file drafts, shadow mode: "
+                       + ", ".join(f"{n} {k}" for k, n in sorted(drafts.items(), reverse=True)))
+    if unread:
+        out.append(f"\nHand-off count incomplete: could not read {', '.join(unread)}.")
+    return out
+
+
+def weekly_text(since, now, traces=None, unread=()):
+    """traces: client request traces for the hand-off count (S722); None leaves it out."""
     cases = _load("cases.json", {})
     fixed, accepted, quiet = [], [], []
     for c in cases.values():
@@ -937,6 +988,8 @@ def weekly_text(since, now):
         quiet.sort(key=lambda x: -x[0]["last"])
         out.append(f"\nWent quiet, closed until it comes back ({len(quiet)}):")
         out += [f"- {_clip(c['title'], 80)}" for c, h in quiet[:RECAP_MAX]] + more(quiet)
+    if traces is not None:
+        out += handoff_lines(traces, since, now, unread)
     if needs:
         out.append(f"\nStill needs you ({len(needs)}):")
         out += [f"- {_clip(c['title'], 80)}" for c in needs]
@@ -946,9 +999,10 @@ def weekly_text(since, now):
     return "\n".join(out)
 
 
-def maybe_weekly(now, send=None):
+def maybe_weekly(now, send=None, traces=None):
     """Send the recap once per week, after Sunday 18:00. A failed send retries
-    on the next pass; the first ever pass only sets the starting point."""
+    on the next pass; the first ever pass only sets the starting point.
+    traces: fn(failed) -> client traces, called only when the recap is due (S722)."""
     with _Lock():
         state = _load("state.json", {})
         last = state.get("weekly_sent")
@@ -958,7 +1012,8 @@ def maybe_weekly(now, send=None):
             return False
         if last >= _last_boundary(now):
             return False
-    text = weekly_text(last, now)
+    unread = []
+    text = weekly_text(last, now, traces(unread) if traces else None, unread)
     if not notify(text, send=send, now=now, limit=3800):
         return False
     with _Lock():
@@ -1679,7 +1734,9 @@ def main():
     if "--weekly" in a:                  # preview only; the pass sends it Sunday 18:00
         st = _load("state.json", {})
         now = time.time()
-        print(weekly_text(st.get("weekly_sent") or now - 7 * 86400, now))
+        unread = []
+        traces = read_client_traces(WEEKLY_TRACE_DAYS, unread)
+        print(weekly_text(st.get("weekly_sent") or now - 7 * 86400, now, traces, unread))
         return 0
     if "--ingest-nimbus" in a:
         print(f"ingested {ingest_nimbus(sys.stdin.read())}")
