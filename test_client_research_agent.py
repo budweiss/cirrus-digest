@@ -931,7 +931,7 @@ class Agent(unittest.TestCase):
         seen = []
 
         def shadow(root, cfg, rows, creds, call=None):
-            with open(Path(root) / A.STATE / 'run.lock', 'a') as lock:
+            with open(self.root / A.STATE / 'run.lock', 'a') as lock:   # root is self.root here
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)     # raises if the run still holds it
             seen.append(len(rows))
             return [{'status': 'drafted'}]
