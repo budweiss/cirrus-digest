@@ -1,10 +1,31 @@
 """Deterministic attachment inventory and file-work routing; no extraction or inference."""
 import email
+import hashlib
 from email import policy
 from pathlib import Path
 import re
 
 MAX_MIME_BYTES = 32 * 1024 * 1024
+# Verified signature artwork; exact bytes only, never a size/name-based image exemption.
+# Buddy approved the logo fix on December 8. No image content leaves the host.
+SIGNATURE_LOGOS = frozenset({'51810bf233e09ad767de325cf864a86f6280bf3178cade29446be325fe55002a'})
+
+
+def signature_logo(part, msg):
+    if part.get_content_disposition() != 'inline' or part.get_content_type() != 'image/png':
+        return False
+    cid = str(part.get('Content-ID') or '').strip('<>')
+    data = part.get_payload(decode=True)
+    if not cid or not data or len(data) > 100 * 1024 or hashlib.sha256(data).hexdigest() not in SIGNATURE_LOGOS:
+        return False
+    for body in msg.walk():
+        if body.get_content_type() == 'text/html' and not body.get_filename():
+            html = body.get_content()
+            if re.search(r'(?i)\bsrc\s*=\s*[\"\']cid:' + re.escape(cid) + r'[\"\']', html):
+                return True
+    return False
+
+
 DOCUMENT_SUFFIXES = ('.docx', '.doc', '.pdf', '.odt', '.rtf', '.txt')
 
 
@@ -26,7 +47,8 @@ def inventory(root, request_id):
             return {'state': 'mime_unreadable', 'attachments': []}
         attachments = [{'name': p.get_filename() or '', 'type': p.get_content_type()}
                        for p in msg.walk() if not p.is_multipart()
-                       and (p.get_filename() or p.get_content_disposition() == 'attachment')]
+                       and (p.get_filename() or p.get_content_disposition() == 'attachment')
+                       and not signature_logo(p, msg)]
         return {'state': 'checked', 'attachments': attachments}
     except (OSError, ValueError, TypeError):
         return {'state': 'mime_unavailable', 'attachments': []}
