@@ -1118,8 +1118,34 @@ def main():
                               'outcomes=' + ','.join(outcomes) + ' alerts=%d' % alerted)
         except Exception:
             pass
-    print(json.dumps({'outcomes': outcomes, 'alerts': alerted}))
+    shadows = []
+    handoffs = [row for row, out in zip(pending, outcomes) if out == 'attachment_handoff']
+    if handoffs and cfg.get('attachment_shadow'):
+        lock.close()     # answering is done; a manual run need not wait for the local read
+        shadows = shadow_handoffs(root, cfg, handoffs, creds)
+    print(json.dumps(dict({'outcomes': outcomes, 'alerts': alerted},
+                          **({'attachment_shadow': shadows} if shadows else {}))))
     return 0
+
+
+def shadow_handoffs(root, cfg, rows, creds, call=None):
+    """S722 (Buddy 12-08, "Yes, local only"): read each handed-off request's files on this host
+    and save a local draft for comparison. Shadow only: nothing is sent and the hand-off, wake and
+    alerts are unchanged. Host config "attachment_shadow": {"provider": "vllm"}; missing = off."""
+    import attachment_reader
+    from conversation_memory import Memory
+    setting = cfg['attachment_shadow'] if isinstance(cfg['attachment_shadow'], dict) else {}
+    memory, out = Memory(root), []
+    for row in rows:
+        client = row['evidence']['client']
+        turn = memory.get(row['evidence']['answer_request_id']) or {}
+        question = own_words(turn.get('question') or '', cfg['clients'][client].get('signature'))
+        try:
+            out.append(attachment_reader.shadow(root, row['id'], question, cfg['signoff'], creds,
+                                                provider=setting.get('provider', 'vllm'), call=call))
+        except Exception as exc:
+            out.append({'status': 'error:' + type(exc).__name__})
+    return out
 
 
 if __name__ == '__main__':

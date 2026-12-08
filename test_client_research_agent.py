@@ -883,6 +883,73 @@ class Agent(unittest.TestCase):
         with self.assertRaises(ValueError):
             A.load_config(self.root)
 
+    def attached(self, question):
+        import io, zipfile
+        from email.message import EmailMessage
+        aid, payload = self.held(question=question)
+        rid = intake_lifecycle.identity(payload[1], payload[4])
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, 'w') as z:
+            z.writestr('word/document.xml', '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/'
+                       '2006/main"><w:body><w:p><w:r><w:t>Synthetic bid due date: January 9.</w:t></w:r></w:p>'
+                       '</w:body></w:document>')
+        msg = EmailMessage(); msg['Message-ID'] = payload[4]; msg.set_content(question)
+        msg.add_attachment(buffer.getvalue(), maintype='application',
+                           subtype='vnd.openxmlformats-officedocument.wordprocessingml.document', filename='bid.docx')
+        (self.root / 'data/intake-lifecycle' / (rid + '.eml')).write_bytes(msg.as_bytes())
+        return aid, rid
+
+    def test_attachment_shadow_drafts_locally_and_leaves_the_handoff_alone(self):
+        # S722 (Buddy 12-08, "Yes, local only"): read the file on this host, keep the draft here.
+        aid, rid = self.attached('When is the bid in the attached file due?\n\nWilliam Example\n555-123-4567')
+        ledger = A.Ledger(self.root); row = A.candidates(self.root, CFG, ledger)[0]
+        self.assertEqual(A.process(self.root, CFG, row, 'synthetic', {}, run=fake_run([], [])), 'attachment_handoff')
+        before = self.state()
+        seen = []
+
+        def local(system, user, creds, **kwargs):
+            seen.append(dict(kwargs, user=user))
+            return json.dumps({'status': 'answered', 'reply': 'It is due January 9.', 'stuck_reason': ''}), 'vllm'
+        cfg = dict(CFG, attachment_shadow={'provider': 'vllm'},
+                   clients={'bill': dict(CFG['clients']['bill'], signature='William Example')})
+        out = A.shadow_handoffs(self.root, cfg, [row], {'vllm_model': 'gpt-oss:120b'}, call=local)
+        self.assertEqual((out[0]['status'], out[0]['read']), ('drafted', 1))
+        self.assertEqual((seen[0]['privacy'], seen[0]['local_provider']), ('LOCAL_ONLY', 'vllm'))
+        self.assertIn('Synthetic bid due date: January 9.', seen[0]['user'])
+        self.assertIn('When is the bid in the attached file due?', seen[0]['user'])
+        self.assertNotIn('555-123-4567', seen[0]['user'])
+        self.assertEqual(self.state(), before)          # same hand-off, owner, action and evidence
+        import cowork_callback
+        self.assertEqual(cowork_callback.eligible(self.root)[0]['id'], rid)
+        self.assertFalse(ledger.attempted(rid))
+
+    def test_main_reads_files_only_when_configured_and_after_releasing_the_lock(self):
+        import contextlib, fcntl, io, sys
+        from unittest.mock import Mock
+        self.held()
+        (self.root / 'config/credentials.json').write_text(json.dumps({'anthropic_api_key': 'synthetic'}))
+        seen = []
+
+        def shadow(root, cfg, rows, creds, call=None):
+            with open(Path(root) / A.STATE / 'run.lock', 'a') as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)     # raises if the run still holds it
+            seen.append(len(rows))
+            return [{'status': 'drafted'}]
+        for setting, calls in ((None, []), ({'provider': 'vllm'}, [1])):
+            seen.clear()
+            cfg = dict(CFG, **({'attachment_shadow': setting} if setting else {}))
+            (self.root / A.CONFIG).write_text(json.dumps(cfg))
+            printed = io.StringIO()
+            with patch.object(A, 'ROOT', self.root), patch.object(A, 'process', lambda *a, **k: 'attachment_handoff'), \
+                    patch.object(A, 'proof_account_ready', lambda creds: True), \
+                    patch.object(A, 'alerts', lambda *a, **k: 0), patch.object(A, 'shadow_handoffs', shadow), \
+                    patch.dict(sys.modules, {'job_status': Mock(), 'client_request_trace': Mock()}), \
+                    patch.object(sys, 'argv', ['client_research_agent.py', 'run']), \
+                    contextlib.redirect_stdout(printed):
+                self.assertEqual(A.main(), 0)
+            self.assertEqual(seen, calls)
+            self.assertEqual('attachment_shadow' in json.loads(printed.getvalue()), bool(setting))
+
 
 if __name__ == '__main__':
     unittest.main()

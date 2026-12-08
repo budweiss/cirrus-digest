@@ -29,6 +29,13 @@ def signature_logo(part, msg):
 DOCUMENT_SUFFIXES = ('.docx', '.doc', '.pdf', '.odt', '.rtf', '.txt')
 
 
+def attachment_parts(msg):
+    """The parts that count as attachments; attachment_reader (S722) reads this same set."""
+    return [p for p in msg.walk() if not p.is_multipart()
+            and (p.get_filename() or p.get_content_disposition() == 'attachment')
+            and not signature_logo(p, msg)]
+
+
 def inventory(root, request_id):
     """Read the immutable original, not a body preview or conversation summary.
 
@@ -46,9 +53,7 @@ def inventory(root, request_id):
         if not raw or any(p.defects for p in msg.walk()):
             return {'state': 'mime_unreadable', 'attachments': []}
         attachments = [{'name': p.get_filename() or '', 'type': p.get_content_type()}
-                       for p in msg.walk() if not p.is_multipart()
-                       and (p.get_filename() or p.get_content_disposition() == 'attachment')
-                       and not signature_logo(p, msg)]
+                       for p in attachment_parts(msg)]
         return {'state': 'checked', 'attachments': attachments}
     except (OSError, ValueError, TypeError):
         return {'state': 'mime_unavailable', 'attachments': []}
