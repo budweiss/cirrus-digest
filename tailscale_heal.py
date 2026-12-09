@@ -370,6 +370,20 @@ def episodes(state, active, now=None, me="this box"):
     return out
 
 
+def run_ok(sname, active, eps, now):
+    """The ledger verdict for one run. S724: CONTROL_UNREACHABLE or NETWORK_DOWN
+    younger than its own 30-minute alert threshold is a wait this job holds
+    (no message yet), not a failed run. Skywarden read three 5-minute blips
+    (12-01, 12-02, 12-08) off the ledger as failed_runs incidents."""
+    if any(k.startswith("relay:") for k in active):
+        return False
+    if sname in ("OK", "TRANSIENT"):
+        return True
+    key, e = "self:" + sname, eps.get("self:" + sname)
+    return (sname in ("CONTROL_UNREACHABLE", "NETWORK_DOWN") and key in active
+            and e is not None and now - e["since"] < active[key][1])
+
+
 def deliver(state, msgs, send, now=None):
     """Send under DAILY_CAP; mark episodes sent only when the send worked."""
     now = now or now_s()
@@ -706,7 +720,7 @@ def main(argv, record=None):
         sname, (f["self"]["dns"] + " " + f["self"]["ip"]) if f else detail, mode,
         "; HELD" if hold else "",
         ("; c2 " + (c2_view.get("state") or c2_view.get("error", "?"))) if c2_view else "")
-    ok = sname in ("OK", "TRANSIENT") and not any(k.startswith("relay:") for k in active)
+    ok = run_ok(sname, active, state.get("eps", {}), now)
     _log("%s %s" % ("ok" if ok else "FAIL", scrub(note)))
     if record and "--no-record" not in argv:
         record(ok, scrub(note)[:200])
@@ -923,6 +937,19 @@ def selftest():
     s2 = {}
     episodes(s2, {"peer:y": ("y", 1800, H)}, 0)
     ck("an episode never announced ends silently", episodes(s2, {}, 100) == [])
+    cu = {"self:CONTROL_UNREACHABLE": ("t", 1800, 6 * H)}
+    since = {"self:CONTROL_UNREACHABLE": {"since": 1000, "sent": 0}}
+    ck("ledger: a 5-minute control blip is not a failed run",
+       run_ok("CONTROL_UNREACHABLE", cu, since, 1300))
+    ck("ledger: control unreachable for 30 min is a failed run",
+       not run_ok("CONTROL_UNREACHABLE", cu, since, 1000 + 1800))
+    ck("ledger: an untracked (held) control blip stays a failed run",
+       not run_ok("CONTROL_UNREACHABLE", cu, {}, 1300))
+    ck("ledger: NEEDS_LOGIN is a failed run at once",
+       not run_ok("NEEDS_LOGIN", {"self:NEEDS_LOGIN": ("t", 0, 12 * H)},
+                  {"self:NEEDS_LOGIN": {"since": 1300, "sent": 0}}, 1300))
+    ck("ledger: a relay fault fails even when this box is OK",
+       not run_ok("OK", {"relay:c2": ("t", 0, H)}, {}, 1300) and run_ok("OK", {}, {}, 1300))
     s3, sent = {}, []
     deliver(s3, [(None, "m%d" % i) for i in range(8)], lambda t: sent.append(t) or True, 50)
     ck("daily cap holds at %d" % DAILY_CAP, len(sent) == DAILY_CAP and s3["suppressed"] == 2)
