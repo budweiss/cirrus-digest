@@ -1276,6 +1276,19 @@ def selftest():
                        capture_output=True, text=True, timeout=120)
         ck("an unknown CLI argument is refused non-zero and never runs the suite",
            _cli.returncode != 0 and "PASS" not in _cli.stdout and "usage" in _cli.stderr)
+        # S724 (PASS 9 survivor L1304): `--handled` is how sessions and Telewarden
+        # mark a read failure. The child gets a temporary HOME, so STATUS_PATH
+        # resolves there and the live ledger is never touched (T32).
+        import tempfile as _tf
+        with _tf.TemporaryDirectory() as _home:
+            _p = Path(_home) / STATUS_PATH.relative_to(Path.home())
+            _p.parent.mkdir(parents=True)
+            _p.write_text(json.dumps({"zzprobe": {"ok": False, "epoch": 1, "last_run": "x", "note": "n"}}))
+            _cli = _sp.run([_sys.executable, str(Path(__file__).resolve()), "--handled", "zzprobe", "read it"],
+                           env=dict(os.environ, HOME=_home, JOB_STATUS_CLI_PROBE="1"),
+                           capture_output=True, text=True, timeout=120)
+            ck("S724: --handled marks a failed row (temporary HOME, never the live ledger)",
+               _cli.returncode == 0 and json.loads(_p.read_text())["zzprobe"].get("handled") == "read it")
     pending = {'ok':False, 'epoch':100, 'last_run':'synthetic',
                'note':'reviewed=18 renewed=12 held=1 evidence_pending=2 packets=1'}
     label, healthy = _row('foundationrenewalauto',24,pending,101)
@@ -1290,6 +1303,13 @@ def selftest():
        _row('foundationrenewal', 24, dict(built, note='EXPIRED; ran 9 fixtures'), 101)[1] is False)
     ck('changed renewal records are not relabelled as a completed review',
        not review_pending('foundationrenewalauto',dict(pending,note=pending['note']+' changed_since_packet=1')))
+    # S724 (PASS 9 survivors L468, L519): only a failed foundationrenewalauto row
+    # is a pending review, and an ordinary good row never says REVIEW NEEDED.
+    ck('S724: a successful review run or another job with the same note is not pending',
+       not review_pending('foundationrenewalauto', dict(pending, ok=True))
+       and not review_pending('billsnow', pending))
+    ck('S724: an ordinary good row carries no review label',
+       'REVIEW NEEDED' not in _row('billsnow', 24, dict(pending, ok=True, note='sent'), 101)[0])
     print("PASS" if not fails else f"{fails} FAILURE(S)")
     return 1 if fails else 0
 
