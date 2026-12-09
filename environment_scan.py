@@ -146,6 +146,32 @@ def failure_note(result):
     return 'Environment scan failed: ' + result['reason']
 
 
+FIRST_FAIL = '1st failed day, warns if the next run fails too: '
+
+
+def previous_run_ok(job_status):
+    """True only when the ledger's last environmentscan run succeeded.
+
+    S724 (Buddy 12-09, "two in a row"): the scan failed 4 of 24 days and the
+    next day passed every time. A first failed day is recorded, marked handled
+    and sent nowhere; a second failure in a row warns. A missing row or an
+    unreadable ledger returns False, so an unknown state warns.
+    """
+    try:
+        data, _problem = job_status._read_status()
+        return bool(((data or {}).get('environmentscan') or {}).get('ok'))
+    except Exception:
+        return False
+
+
+def hold_first_failure(job_status, note):
+    """Mark the row handled; False (so the caller warns) if that fails."""
+    try:
+        return bool(job_status.acknowledge('environmentscan', (FIRST_FAIL + note)[:160]))
+    except Exception:
+        return False
+
+
 def source_excerpts(text):
     """Exact, bounded source spans; the model selects rather than retypes them."""
     spans=[]
@@ -268,8 +294,10 @@ def main():
         if not a.dry_run:
             import job_status
             from vendor_mail_watch import telegram
+            quiet=previous_run_ok(job_status)
             job_status.record('environmentscan',False,failure_note(result))
-            telegram(failure_note(result)+'. The scan did not complete; source and review checks remain enforced.')
+            if not (quiet and hold_first_failure(job_status,failure_note(result))):
+                telegram(failure_note(result)+'. The scan did not complete; source and review checks remain enforced.')
         print(json.dumps(result));return 1
     print(json.dumps(result));return 0
 

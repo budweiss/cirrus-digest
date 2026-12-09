@@ -105,4 +105,82 @@ class EnvironmentChecks(unittest.TestCase):
         self.assertEqual(scan.review(ROWS,'prior',call),GOOD['findings'])
         self.assertIn('no order date',prompts[0]);self.assertIn('separate official Apple',prompts[1])
 
+
+class TwoFailedDaysInARow(unittest.TestCase):
+    """S724 (Buddy 12-09): warn only when the scan fails two runs in a row."""
+
+    def run_main(self, ledger):
+        from unittest.mock import Mock
+        send=Mock()
+        with patch.dict('sys.modules',{'job_status':ledger,
+                                     'vendor_mail_watch':__import__('types').SimpleNamespace(telegram=send)}), \
+             patch.object(scan,'run',side_effect=scan.ReviewFailed('evidence_review_rejected')), \
+             patch('sys.argv',['environment_scan.py']),patch('builtins.print'):
+            self.assertEqual(scan.main(),1)
+        return send
+
+    def real_ledger(self, tmp):
+        import job_status
+        from pathlib import Path
+        return patch.object(job_status,'STATUS_PATH',Path(tmp)/'jobs-status.json'), job_status
+
+    def test_first_failure_is_handled_quietly_then_second_warns(self):
+        import tempfile,time
+        with tempfile.TemporaryDirectory() as tmp:
+            p,js=self.real_ledger(tmp)
+            with p:
+                js.record('environmentscan',True,'sources=12 findings=0 gaps=0')
+                send=self.run_main(js)
+                send.assert_not_called()
+                rec=js._read_status()[0]['environmentscan']
+                self.assertFalse(rec['ok']);self.assertTrue(rec['handled'].startswith(scan.FIRST_FAIL))
+                line,good=js._row('environmentscan',26,rec,time.time())
+                self.assertTrue(line.startswith('☑️'));self.assertTrue(good)
+                send=self.run_main(js)
+                send.assert_called_once()
+                rec=js._read_status()[0]['environmentscan']
+                self.assertNotIn('handled',rec)
+                line,good=js._row('environmentscan',26,rec,time.time())
+                self.assertIn('FAILED',line);self.assertFalse(good)
+
+    def test_success_between_failures_resets(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            p,js=self.real_ledger(tmp)
+            with p:
+                js.record('environmentscan',True,'ok')
+                self.run_main(js).assert_not_called()
+                js.record('environmentscan',True,'ok')
+                self.run_main(js).assert_not_called()
+
+    def test_unknown_state_warns(self):
+        import tempfile
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as tmp:
+            p,js=self.real_ledger(tmp)
+            with p:
+                self.run_main(js).assert_called_once()     # no prior row
+        broken=SimpleNamespace(record=Mock(),acknowledge=Mock(),
+                               _read_status=Mock(side_effect=OSError('x')))
+        self.run_main(broken).assert_called_once()           # unreadable ledger
+        broken.acknowledge.assert_not_called()
+        failing=SimpleNamespace(record=Mock(),acknowledge=Mock(side_effect=OSError('x')),
+                                _read_status=Mock(return_value=({'environmentscan':{'ok':True}},'')))
+        self.run_main(failing).assert_called_once()          # could not mark handled
+        unmarked=SimpleNamespace(record=Mock(),acknowledge=Mock(return_value=False),
+                                 _read_status=Mock(return_value=({'environmentscan':{'ok':True}},'')))
+        self.run_main(unmarked).assert_called_once()
+
+    def test_dry_run_records_and_sends_nothing(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        ledger=SimpleNamespace(record=Mock(),acknowledge=Mock(),_read_status=Mock())
+        send=Mock()
+        with patch.dict('sys.modules',{'job_status':ledger,'vendor_mail_watch':SimpleNamespace(telegram=send)}), \
+             patch.object(scan,'run',side_effect=scan.ReviewFailed('evidence_review_rejected')), \
+             patch('sys.argv',['environment_scan.py','--dry-run']),patch('builtins.print'):
+            self.assertEqual(scan.main(),1)
+        ledger.record.assert_not_called();send.assert_not_called()
+
 if __name__=='__main__':unittest.main()
