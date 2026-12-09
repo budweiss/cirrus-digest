@@ -63,6 +63,43 @@ class PersonalChecks(unittest.TestCase):
         self.assertAlmostEqual(total,100.0,delta=0.01)
         self.assertIn('denominator covers only exported holdings',record['method'])
 
+    def test_52_week_high_distance_is_canonical_only_for_a_verified_quote(self):
+        # S724 sanitized regression: sell rule 6 tests the distance below the
+        # 52-week high, and no supplied evidence had one, so its objections
+        # held 11-18..12-08 while news snippets carried the figure.
+        rows=[{'ticker':t,'shares':'1','value_at_export':'10','price_at_export':'10'} for t in ('AAA','BBB','CCC','DDD')]
+        marks={'AAA':{'valuation_eligible':True,'price':'75','fifty_two_week_high':'100'},
+               'BBB':{'valuation_eligible':False,'price':'75','fifty_two_week_high':'100'},
+               'CCC':{'valuation_eligible':True,'price':'120','fifty_two_week_high':'100'},
+               'DDD':{'valuation_eligible':True,'price':'50','fifty_two_week_high':None}}
+        record,source=S.computed_rule_evidence(rows,marks)
+        ticks=record['tickers']
+        self.assertEqual(ticks['AAA']['pct_below_52_week_high'],'25.00')
+        self.assertEqual(ticks['CCC']['pct_below_52_week_high'],'0.00')
+        self.assertNotIn('pct_below_52_week_high',ticks['BBB'])
+        self.assertNotIn('pct_below_52_week_high',ticks['DDD'])
+        self.assertIn('(basis verified_quote); pct_below_52_week_high 25.00% (verified quote vs 52-week high), BBB:',source)
+        self.assertIn('BBB: weight_estimate_pct',source);self.assertIn('52-week high comparison unknown',source)
+        data={'research_checks':dict(CHECKS),'opinion':'Synthetic opinion: AAA is 25.00% below its 52-week high on a verified quote.',
+              'rules':[{'rule':i,'status':'not_established','assessment':'No synthetic trigger evidence established.'} for i in range(1,8)]}
+        self.assertEqual(S.validate(data,[],source),data)
+        data['opinion']='Synthetic opinion: AAA is 26% below its 52-week high, a figure no table supplied.'
+        with self.assertRaisesRegex(ValueError,'canonical_table'):S.validate(data,[],source)
+
+    def test_52_week_high_comes_only_from_the_quotes_own_archived_response(self):
+        def chart(symbol,high):
+            return json.dumps({'chart':{'result':[{'meta':{'symbol':symbol,'fiftyTwoWeekHigh':high}}]}}).encode()
+        with tempfile.TemporaryDirectory() as td:
+            def mark(raw,ticker='AAA',sha=None):
+                path=Path(td)/(hashlib.sha256(raw).hexdigest()+'.json');path.write_bytes(raw)
+                return {'ticker':ticker,'raw_archive':str(path),'raw_sha256':sha or hashlib.sha256(raw).hexdigest()}
+            self.assertEqual(S.fifty_two_week_high(mark(chart('AAA',123.45))),'123.45')
+            self.assertIsNone(S.fifty_two_week_high(mark(chart('AAA',123.45),sha='0'*64)))
+            self.assertIsNone(S.fifty_two_week_high(mark(chart('ZZZ',123.45))))
+            self.assertIsNone(S.fifty_two_week_high(mark(chart('AAA',None))))
+            self.assertIsNone(S.fifty_two_week_high(mark(chart('AAA',0))))
+            self.assertIsNone(S.fifty_two_week_high({'ticker':'AAA'}))
+
     def test_private_draft_uses_only_c1_loopback_and_rejects_incomplete_output(self):
         import io
         response={'model':'gpt-oss:120b','done':True,'done_reason':'stop','message':{'content':'{"synthetic":true}'}}
@@ -213,6 +250,46 @@ class PersonalChecks(unittest.TestCase):
                 S.assess([],{},[],[],4,'Historical context.',self.source_rules(),Path(td))
             self.assertFalse(S.review_overruled(Path(td)))
         reviewer.assert_not_called();judge.assert_not_called()
+
+    def refused_then_reviewed(self,td,drafts,reviews):
+        from contextlib import nullcontext
+        upheld={'verdict':'valid','draft_contradicts_evidence':True,'rationale':'Synthetic.'}
+        with patch.object(S.media,'lease',return_value=nullcontext()),patch.object(S,'c1_draft',side_effect=[json.dumps(d) for d in drafts]) as model,patch.object(S.research,'structured_review',side_effect=reviews) as reviewer,patch.object(S,'arbiter_call',return_value=upheld):
+            try:result=S.assess([],{},[],[],4,'Historical context.',self.source_rules(),Path(td))
+            except ValueError as exc:result=exc
+        return result,model,reviewer
+
+    def test_refusals_before_review_do_not_spend_review_attempts(self):
+        # S724 sanitized regression of the 11-19/11-20 pattern: the numbers
+        # guard refused drafts 1 and 3, so only two drafts were ever reviewed.
+        good={'research_checks':dict(CHECKS),'opinion':'Synthetic private opinion with limited evidence and no transactions.',
+              'rules':[{'rule':i,'status':'not_established','assessment':'Synthetic evidence is not available for this rule.'} for i in range(1,8)]}
+        bad=dict(good,opinion='Synthetic draft that invents a 999% figure and is refused before review.')
+        rejected=json.dumps({'passed':False,'issues':['opinion: Synthetic objection about the opinion.']})
+        passed=json.dumps({'passed':True,'issues':[]})
+        with tempfile.TemporaryDirectory() as td:
+            result,model,reviewer=self.refused_then_reviewed(td,[bad,good,bad,good,good,good],[rejected,rejected,rejected,passed])
+            checks=json.loads((Path(td)/'checks.json').read_text())
+        self.assertEqual(result,good)
+        self.assertEqual(model.call_count,6);self.assertEqual(reviewer.call_count,4)
+        self.assertEqual([c.get('error_type','reviewed') for c in checks][:3],
+                         ['financial_numbers_belong_in_canonical_table','reviewed','financial_numbers_belong_in_canonical_table'])
+
+    def test_review_attempts_and_extra_drafts_stay_bounded(self):
+        good={'research_checks':dict(CHECKS),'opinion':'Synthetic private opinion with limited evidence and no transactions.',
+              'rules':[{'rule':i,'status':'not_established','assessment':'Synthetic evidence is not available for this rule.'} for i in range(1,8)]}
+        bad=dict(good,opinion='Synthetic draft that invents a 999% figure and is refused before review.')
+        rejected=json.dumps({'passed':False,'issues':['opinion: Synthetic objection about the opinion.']})
+        with tempfile.TemporaryDirectory() as td:
+            # Never more than six drafts, even when none reaches review.
+            result,model,reviewer=self.refused_then_reviewed(td,[bad]*7,[])
+            self.assertIn('personal_opinion_review_failed',str(result))
+            self.assertEqual(model.call_count,6);self.assertEqual(reviewer.call_count,0)
+        with tempfile.TemporaryDirectory() as td,patch.object(S,'EXTRA_DRAFT_AFTER',-1):
+            # Past the time limit, the old four-draft loop is all that runs.
+            result,model,reviewer=self.refused_then_reviewed(td,[bad,good,bad,good,good,good],[rejected]*4)
+            self.assertIn('personal_opinion_review_failed',str(result))
+            self.assertEqual(model.call_count,4);self.assertEqual(reviewer.call_count,2)
 
     def test_arbiter_uses_only_c1_loopback_and_named_models(self):
         import io

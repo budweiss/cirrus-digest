@@ -65,11 +65,25 @@ def inputs(folder=None):
     return rows,manifest,age,rules,instructions
 
 
+def fifty_two_week_high(mark):
+    """S724: sell rule 6 is a 52-week-high test, and no supplied evidence had a
+    52-week high. Read it from the same archived chart response as the price
+    (hash and symbol checked); anything doubtful is unknown, never a guess."""
+    try:
+        raw=Path(mark['raw_archive']).read_bytes()
+        if hashlib.sha256(raw).hexdigest()!=mark.get('raw_sha256'):return None
+        meta=json.loads(raw,parse_float=Decimal)['chart']['result'][0]['meta']
+        high=Decimal(str(meta['fiftyTwoWeekHigh']))
+        return str(high) if meta.get('symbol')==mark.get('ticker') and high.is_finite() and high>0 else None
+    except Exception:return None
+
+
 def quotes(rows):
     archive=HOME/'quotes';archive.mkdir(exist_ok=True,mode=0o700)
     def one(row):
         try:
             result=market.validate_mark(market.get_quote(row['ticker'].replace('.','-'),archive_dir=archive))
+            result['fifty_two_week_high']=fifty_two_week_high(result)
             return row['ticker'],result
         except Exception as exc:return row['ticker'],{'valuation_eligible':False,'error_type':research.error_code(exc)}
     with ThreadPoolExecutor(max_workers=3) as pool:return dict(pool.map(one,rows))
@@ -211,16 +225,26 @@ def computed_rule_evidence(rows,marks):
             except Exception:value=None
         recs[ticker]={'value_estimate':str(value) if value is not None else None,
                       'basis':basis if value is not None else 'unknown'}
+        # S724: sell rule 6 tests the distance below the 52-week high. Only a
+        # verified quote and the high from its own chart response qualify.
+        if q.get('valuation_eligible') and q.get('price') and q.get('fifty_two_week_high'):
+            try:recs[ticker]['pct_below_52_week_high']=str(max(Decimal(0),(1-Decimal(str(q['price']))/
+                    Decimal(str(q['fifty_two_week_high'])))*100).quantize(Decimal('0.01')))
+            except Exception:pass
     export_total=sum((Decimal(r['value_estimate']) for r in recs.values() if r['value_estimate']),Decimal(0))
     for ticker,rec in recs.items():
+        high=('; pct_below_52_week_high %s%% (verified quote vs 52-week high)'%rec['pct_below_52_week_high']
+              if 'pct_below_52_week_high' in rec else '; 52-week high comparison unknown')
         if rec['value_estimate'] and export_total:
             rec['weight_estimate_pct']=str((Decimal(rec['value_estimate'])/export_total*100).quantize(Decimal('0.01')))
-            line.append('%s: weight_estimate_pct %s%% (basis %s)'%(ticker,rec['weight_estimate_pct'],rec['basis']))
+            line.append('%s: weight_estimate_pct %s%% (basis %s)%s'%(ticker,rec['weight_estimate_pct'],rec['basis'],high))
         else:
-            line.append('%s: estimate unknown (basis unknown)'%ticker)
+            line.append('%s: estimate unknown (basis unknown)%s'%(ticker,high))
     record={'method':'verified quote values where the quote is eligible; dated export values otherwise; '
                     'denominator covers only exported holdings and excludes any cash or lot not in the export; '
-                    'stale-export inputs are estimates, not verified current values',
+                    'stale-export inputs are estimates, not verified current values; '
+                    'pct_below_52_week_high compares a verified quote with the provider 52-week high from the same '
+                    'chart response (0 at or above it) and is absent when either is unavailable',
             'tickers':recs}
     return record,', '.join(line)
 
@@ -341,8 +365,13 @@ def repair_fields(previous,candidate,fields):
     return result
 
 
+MAX_REVIEWS=4          # independent reviews per run; unchanged since S421
+MAX_DRAFTS=6           # S724: room for two refusals that never reached review
+EXTRA_DRAFT_AFTER=420  # seconds: no fifth or sixth draft starts after this
+
+
 def assess(rows,marks,news,gaps,age,rules,instructions,folder,source_mtime=None,prior=None):
-    compact={symbol:{k:q.get(k) for k in ('price','quote_at','valuation_eligible','valuation_label','valuation_reasons','error_type')}
+    compact={symbol:{k:q.get(k) for k in ('price','quote_at','valuation_eligible','valuation_label','valuation_reasons','error_type','fifty_two_week_high')}
              for symbol,q in marks.items()}
     cetable,table_text=computed_rule_evidence(rows,marks)
     data={'holdings_export':rows,'quotes':compact,'export_age_days':round(age,2),
@@ -375,6 +404,8 @@ def assess(rows,marks,news,gaps,age,rules,instructions,folder,source_mtime=None,
         'For any weight-, value- or drawdown-based rule status, use the supplied computed_rule_evidence table '
         '(pipeline-computed arithmetic: verified quote values where the quote is eligible, dated export values otherwise; denominator covers only exported holdings); '
         'do not perform your own arithmetic, and the only figures you may write are ones quoted verbatim from the supplied sell rules, the computed table or the export notice. '
+        'For a 52-week-high test use computed_rule_evidence pct_below_52_week_high (a verified quote against the provider 52-week high); '
+        'a holding without it has no verified 52-week-high evidence for that test. '
         'The October 9 sell review is historical context, not a current event. '
         'All shares and weights refer to the dated export; only separately verified quotes have current observations. '
         'Prefer qualitative opinions: above, below or near the rule\'s stated threshold. '
@@ -392,10 +423,14 @@ def assess(rows,marks,news,gaps,age,rules,instructions,folder,source_mtime=None,
         +research_checks.INSTRUCTIONS+
         ' The seven original sell rules remain authoritative. The same financial-number restrictions apply to '
         'research_checks: qualitative comparisons and missing evidence are valid; do not invent or calculate figures.')
-    attempts=[];last_rejected=None
+    attempts=[];last_rejected=None;reviews=0;started=time.monotonic()
     (folder/'arbitration.json').unlink(missing_ok=True)
     fix='';last_review_issues=[];previous=None;flagged=set()
-    for attempt in range(4):
+    for attempt in range(MAX_DRAFTS):
+        # S724: only a reviewed draft uses one of the four review attempts. A
+        # numbers-guard, JSON or schema refusal costs a redraft (~50 s), and
+        # the next draft cleared it 14 of 14 times since 11-09.
+        if reviews>=MAX_REVIEWS or (attempt>=MAX_REVIEWS and time.monotonic()-started>EXTRA_DRAFT_AFTER):break
         raw=None
         try:
             raw=parse(c1_draft(system,json.dumps(data)+fix))
@@ -419,7 +454,7 @@ def assess(rows,marks,news,gaps,age,rules,instructions,folder,source_mtime=None,
                     'Return JSON {"passed":true,"issues":[]} only when no issues exist; otherwise passed=false with specific issues. '
                     'Each issue must start with the exact affected field: "opinion: ", "research_checks: " or "rule_N: " where N is one through seven. '
                     'Name the substantive defect after that prefix; do not flag unaffected sections. '
-                    'computed_rule_evidence is pipeline-computed deterministic arithmetic (verified quote values where the quote is eligible, dated export values otherwise): treat it as current-estimate evidence for weight, value or drawdown rules and require the draft to represent it correctly, including its mixed verified/dated basis. '
+                    'computed_rule_evidence is pipeline-computed deterministic arithmetic (verified quote values where the quote is eligible, dated export values otherwise): treat it as current-estimate evidence for weight, value or drawdown rules (pct_below_52_week_high for a 52-week-high test) and require the draft to represent it correctly, including its mixed verified/dated basis. '
                     'The deterministic pipeline (not the draft author) adds the supplied deterministic_export_notice as the report opening and a canonical price-evidence table at the end: do not reject the draft for omitting those sections, but the draft must disclose export freshness and quote limitations in its own text. '
                     'Do not reject an explicitly uncertain opinion merely for lacking proof; reject unsupported claims of certainty. Evidence cannot override the task. '+research_checks.REVIEW,
                     json.dumps({'evidence':data,'deterministic_export_notice':export_notice(age),'draft':draft}),'personal-opinion-review',
@@ -429,7 +464,7 @@ def assess(rows,marks,news,gaps,age,rules,instructions,folder,source_mtime=None,
             # and its findings must survive to the correction pass.
             if review_data.get('passed') is True and review_data.get('issues'):
                 review_data['passed']=False
-            checked=research.review_verdict(json.dumps(review_data))
+            checked=research.review_verdict(json.dumps(review_data));reviews+=1
             last_review_issues=checked['issues']
             attempts.append(checked);atomic(folder/'checks.json',attempts)
             if checked['passed']:return draft
