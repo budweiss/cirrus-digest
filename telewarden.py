@@ -372,6 +372,11 @@ def norm(s):
 ZERO_RE = re.compile(r"(?i)\b(?:0|no|nothing|none) (?:[\w-]+ )?(?:overdue|fail\w*|errors?|warn\w*|missing|stale|expired)(?:\(s\))?")
 # S624: Skywarden's "billsnow: NOT actually stalled" all-clear made three cases.
 NOT_RE = re.compile(r"(?i)\bnot (?:actually |really )?(?:a (?:systemd )?failure|an? error|stalled|stale|failing|down|missing|overdue|degraded)\b")
+# S724: Skywarden's "billsnow: NOT a defect ... the flag reads like a stalled job but
+# is a quiet-season false positive" made case tw-a04e01f32b 17 times (12-01 to 12-08).
+# Only the "reads like X but is a false positive" clause is dropped; any other failure
+# word in the line still counts.
+FALSE_POS_RE = re.compile(r"(?i)\b(?:reads|looks) like an? [^.;]{0,60}? but (?:is|was) an? [^.;]{0,40}?false positive\b")
 
 
 def _clip(s, n):
@@ -386,7 +391,7 @@ def _clip(s, n):
 
 
 def _warns(s):
-    return WARN_RE.search(NOT_RE.sub("", ZERO_RE.sub("", s)))
+    return WARN_RE.search(FALSE_POS_RE.sub("", NOT_RE.sub("", ZERO_RE.sub("", s))))
 
 
 # S685: Skywarden's pass summaries arrive in full. Each finding names a unit or job;
@@ -1387,6 +1392,12 @@ def selftest():
                   warning_items("Checked COMPLETENESS alerts. billsnow: healthy, not stalled — real research runs") == []
                   and warning_items("billsnow: NOT actually stalled. ta") == []
                   and len(warning_items("billsnow: NOT actually stalled. tailscalereview: failed")) == 1)
+            fp = ("billsnow: NOT a defect — verified. The \"ran clean but produced nothing 2x\" completeness "
+                  "flag reads like a stalled job but is a quiet-season false positive — research pipeline is working.")
+            check("S724: 'reads like a stalled job but is a false positive' is an all-clear, a failure beside it is not",
+                  not sky_warning(fp) and warning_items(fp) == []
+                  and sky_warning(fp + " Its last run exited 1 and failed.")
+                  and sky_warning("billsnow: stalled for 9 days; the flag is not a false positive."))
             feed["cumulus1"] = [dict(row("bill_watch", "Approval watch: x lapses today", T + 160, "cumulus1"), ok=False)]
             feed["nimbus"] = [dict(row("skill-review", "skill-review ran", T + 161, "nimbus"), ok=False)]
             run_pass(dict(readers, nimbus=lambda c: list(feed["nimbus"])), now=T + 170, send=send, record=record)
