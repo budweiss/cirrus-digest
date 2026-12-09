@@ -75,6 +75,18 @@ See the hardware watch for verification and operating details.
 
 ## Log entries (newest first)
 
+### 2026-12-08
+
+- No fresh official pages retrieved this month on Mac Studio M5 availability/pricing, DGX Spark successors, DGX Station, RTX Pro Blackwell, or H200/B200 — the hardware-watch baseline (512GB "coming late October," base prices $2,499/$5,499, verify before purchase) remains the latest confirmed state; still no configured price or order date. Zero primary pages retrieved on these specific queries this cycle, per search coverage log.
+- DGX Spark clustering confirmed via NVIDIA's own playbook: 2–4 Sparks can be clustered via ConnectX-7 (switch needed beyond the switchless ring), using NVIDIA Sync or a manual `setup-cluster.sh` path — consistent with the existing switchless-max-3 / switch-for-more finding ([build.nvidia.com](https://build.nvidia.com/spark/multi-sparks-through-switch)).
+- Quantization/offload technique relevant to our sizing debate: a new GGUF release (Qwen4-35B-A3B, GSQ+RCO) runs a 35B/3B-active MoE at 2.75–3.50 bpw with only 11.88–15.11 GB GPU residency, keeping the n-gram table (21.76–40.96 GB) in system memory — reinforces that Strata-style offload is spreading beyond one model family, lowering the GPU-memory floor for MoE serving ([latent.space](https://latent.space/p/ainews-top-100-papers-of-2026-and-neurips-2026-field-report/)).
+- Benchmark claim (unverified, image-sourced): SSD-backed KV caching reportedly matches all-HBM latency (14.2 ms/token) at 768 concurrent sessions on MiniMax-M4 — framed by commenters as a high-concurrency server win, not a single-user desktop win, which matches our production-serving shape ([latent.space](https://latent.space/p/ainews-top-100-papers-of-2026-and-neurips-2026-field-report/)).
+- Discrete-GPU VRAM economics look worse, not better: EU pricing chart cited shows RTX 5090 32GB at €7,500 (≈€234/GB, verify before purchase) vs RX 9060 XT 16GB at ≈€42/GB (verify before purchase), with 5090 street price up from €3,283 in April — strengthens the case for unified-memory boxes (Mac Studio, Spark, Strix Halo) over discrete-GPU scale-up ([latent.space](https://latent.space/p/ainews-top-100-papers-of-2026-and-neurips-2026-field-report/)).
+- Direct Mac Studio vs DGX Spark quantization comparison (independent blog, not our benchmark): on a 31B model, unquantized BF16 via vLLM on Spark scored 79/100 (3 points below MLX on Mac), and FP8 KV cache nearly doubled sequence capacity (5.05→9.98 sequences of 32k context) versus BF16 — useful data point for serving-tier memory/throughput tradeoffs once we're choosing quant formats ([medium.com/@aywengo](https://medium.com/@aywengo/one-31b-model-two-desks-what-quantization-cost-on-a-mac-studio-and-a-dgx-spark-3283873ccc20)).
+- Local-vs-frontier gap: no new evidence this month that narrows or widens it specifically; the SLM survey update (Fall 2026 edition) continues to track small/MoE models matching larger ones on specific tasks, consistent with existing strategy, but offers no new comparative numbers pulled from the excerpt ([arxiv.org/html/2501.05465](https://arxiv.org/html/2501.05465)).
+
+Recommendation: unchanged.
+
 ### S406 — Buddy chooses to wait for the new Mac Studio
 - Buddy: "we are going to wait for the new mac studio. I not spending this
   much money on a refrb."
