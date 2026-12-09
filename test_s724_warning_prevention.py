@@ -142,7 +142,7 @@ class FixedCaseMarksJobHandled(unittest.TestCase):
         import telewarden as tw
         from unittest.mock import patch
         with patch.object(j, "acknowledge", return_value=True) as ack:
-            ok = tw.mark_job_handled({"title": "⚠️ stratusreview: 2026-12-01 FAILED — x"}, "re-ran", "tw-1")
+            ok = tw.mark_job_handled({"job": "jobs_check", "title": "⚠️ stratusreview: 2026-12-01 FAILED — x"}, "re-ran", "tw-1")
         self.assertTrue(ok)
         self.assertEqual(ack.call_args[0][0], "stratusreview")
         self.assertIn("tw-1", ack.call_args[0][1])
@@ -153,18 +153,29 @@ class FixedCaseMarksJobHandled(unittest.TestCase):
 
         class R:
             returncode = 0
-        ok = tw.mark_job_handled({"title": "⚠️ alopeciabrief (CUMULUS): 2026-11-13T07:01 FAILED"},
+        ok = tw.mark_job_handled({"job": "jobs_check", "title": "⚠️ alopeciabrief (CUMULUS): 2026-11-13T07:01 FAILED"},
                                  "fixed it", "tw-2", run=lambda a, **k: seen.append(a) or R())
         self.assertTrue(ok)
         self.assertEqual(seen[0][3], "cumulus1")
         self.assertIn("--handled alopeciabrief", seen[0][4])
 
-    def test_other_titles_are_left_alone(self):
+    def test_private_case_uses_its_ledger_job_name(self):
         import telewarden as tw
-        self.assertFalse(tw.mark_job_handled({"title": "empty replies: 1 PAID reply"}, "n", "tw-3",
+        from unittest.mock import patch
+        with patch.object(j, "acknowledge", return_value=True) as ack:
+            ok = tw.mark_job_handled({"job": "personalopinion", "title": "personalopinion: warning (text kept on the host)"},
+                                     "fix deployed", "tw-p")
+        self.assertTrue(ok)
+        self.assertEqual(ack.call_args[0][0], "personalopinion")
+        self.assertFalse(tw.mark_job_handled({"job": "immaculate_agent", "title": "x"}, "n", "tw-q",
                                              run=lambda *a, **k: self.fail("no call")))
 
-    def test_set_status_fixed_calls_it_only_for_jobs_check(self):
+    def test_other_titles_are_left_alone(self):
+        import telewarden as tw
+        self.assertFalse(tw.mark_job_handled({"job": "model_health", "title": "empty replies: 1 PAID reply"}, "n", "tw-3",
+                                             run=lambda *a, **k: self.fail("no call")))
+
+    def test_set_status_fixed_always_offers_the_case(self):
         import os, tempfile
         import telewarden as tw
         from unittest.mock import patch
@@ -176,4 +187,4 @@ class FixedCaseMarksJobHandled(unittest.TestCase):
             tw._save("cases.json", cases)
             tw.set_status("tw-a", "fixed", "n", commit="none", undo="none")
             tw.set_status("tw-b", "fixed", "n", commit="none", undo="none")
-        self.assertEqual([c[0][2] for c in mark.call_args_list], ["tw-a"])
+        self.assertEqual([c[0][2] for c in mark.call_args_list], ["tw-a", "tw-b"])

@@ -1213,7 +1213,7 @@ def set_status(cid, status, note, commit=None, undo=None, verify_after=None, now
         c["history"].append({"t": now, "status": status, "note": note[:500],
                              **({"commit": commit} if commit else {})})
         _save("cases.json", cases)
-    if status == "fixed" and c.get("job") == "jobs_check":
+    if status == "fixed":
         mark_job_handled(c, note, cid)
     if status == "needs-buddy" and was != "needs-buddy":
         notify(f"Needs you, could not be corrected: {_clip(c.get('sample') or c['title'], 500)} "
@@ -1231,20 +1231,28 @@ def mark_job_handled(c, note, cid, run=subprocess.run):
     dealt with (stratusreview showed FAILED for 23 days after its fix). The
     job's next real run replaces the mark and an overdue job still alerts
     (job_status.acknowledge). Best effort: a miss leaves the row as it was."""
-    m = JOB_LINE_RE.match(c.get("title") or "")
-    if not m:
-        return False
+    m = JOB_LINE_RE.match(c.get("title") or "") if c.get("job") == "jobs_check" else None
     why = f"Telewarden {cid} fixed: {note}"[:160]
     try:
-        if m.group(2):
+        if m:
+            name, remote = m.group(1), bool(m.group(2))
+        else:
+            # S724 12-09: private-job cases carry the ledger job name itself
+            # (personalopinion, intake); their titles hide the text on the host.
+            import job_status
+            name = c.get("job") or ""
+            if name not in job_status.CADENCE_H:
+                return False
+            remote = name in job_status.REMOTE_JOBS
+        if remote:
             import shlex
             r = run(["ssh", "-o", "BatchMode=yes", "cumulus1",
                      "cd ~/cirrus-digest && .venv/bin/python job_status.py --handled "
-                     + shlex.quote(m.group(1)) + " " + shlex.quote(why)],
+                     + shlex.quote(name) + " " + shlex.quote(why)],
                     capture_output=True, timeout=60)
             return r.returncode == 0
         import job_status
-        return bool(job_status.acknowledge(m.group(1), why))
+        return bool(job_status.acknowledge(name, why))
     except Exception:  # noqa: BLE001
         return False
 
