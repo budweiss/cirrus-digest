@@ -70,6 +70,11 @@ class RenewalAutoTest(unittest.TestCase):
             with self.assertRaises(RuntimeError):auto.renewal.renewal_health(creds,'ollama')
 
     def setUp(self):
+        # S724: run_once also renews the answer workflow; never let a test reach
+        # this machine's real answer workflow config.
+        answer = patch.object(auto, "answer_renewal", return_value=("current", {}))
+        answer.start()
+        self.addCleanup(answer.stop)
         self.temp = tempfile.TemporaryDirectory()
         self.path = Path(self.temp.name)
         self.record = {"id": "anthropic", "approved": True,
@@ -624,6 +629,7 @@ class RenewalAutoTest(unittest.TestCase):
              patch.object(auto, "remote_packet_name", return_value=None), \
              patch.object(auto, "packet_age_hours", return_value=patches.get("age", 0)), \
              patch.object(auto, "has_due_records", side_effect=patches.get("due", lambda *_: False)), \
+             patch.object(auto, "answer_renewal", return_value=("current", {})), \
              patch("capability_admission.expiry_is_advisory", return_value=patches.get("advisory", False)):
             return auto.run_once(lambda *_: self.fail("reviewer should not run"), apply=False)
 

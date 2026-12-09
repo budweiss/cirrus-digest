@@ -20,7 +20,8 @@ class CaseLabels(unittest.TestCase):
 
     def test_process_completion_does_not_make_review_healthy(self):
         self.assertEqual(f.process_exit(False,'completed_review; gate rejected'),0)
-        self.assertFalse(j._row('foundationrenewalcumulus',24,
+        # S724: neutral (None) while the 10:00 automatic review handles it; never green.
+        self.assertIsNone(j._row('foundationrenewalcumulus',24,
             {'epoch':100,'last_run':'synthetic','ok':False,'note':'completed_review; gate rejected'},101)[1])
         for note in ('EXPIRED','error=RuntimeError','telegram FAILED','no fixtures'):
             self.assertEqual(f.process_exit(False,note),1)

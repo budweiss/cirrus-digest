@@ -271,6 +271,15 @@ def save_ledger(ledger: dict) -> None:
         log(f"  WARNING: could not write ledger: {e}")
 
 
+# S724 (Buddy 12-08): vendors Buddy has said are not ours. Their reminders are
+# recorded as resolved with this reason and never alert. Security alerts from
+# accounts he does use (Google) stay off this list and keep alerting.
+NOT_OURS = {
+    "nordvpn": "not ours: personal subscription; nothing on any machine uses NordVPN (Buddy 12-08, S724)",
+    "networksolutions": "not ours: our domains are registered at Cloudflare (Buddy 12-08, S724)",
+}
+
+
 def due_for_realert(entry: dict, now: datetime) -> bool:
     """An OPEN item nags again after REALERT_DAYS.
 
@@ -526,7 +535,7 @@ def run(dry_run: bool = False) -> dict:
     if failed:
         log(f"!! {len(failed)} inbox(es) could NOT be scanned: {', '.join(failed)}")
 
-    new_entries, noise = [], 0
+    new_entries, noise, quiet = [], 0, []
     for c in candidates:
         if c["message_id"] in ledger:
             continue                                    # already tracked
@@ -555,6 +564,11 @@ def run(dry_run: bool = False) -> dict:
             "last_alerted": None,
             "status": "open",
         }
+        if entry["vendor"] in NOT_OURS:
+            entry.update(status="resolved", resolved_at=entry["first_seen"], note=NOT_OURS[entry["vendor"]])
+            quiet.append(entry)
+            log(f"   = {entry['vendor']}: recorded without alert (not ours)")
+            continue
         new_entries.append(entry)
         log(f"   + [{severity}] {entry['vendor']}: {c['subject'][:80]}")
 
@@ -576,7 +590,7 @@ def run(dry_run: bool = False) -> dict:
 
     # Record BEFORE alerting: an alert that fails to send is recoverable on the
     # next run, but an item dropped because the process died mid-alert is not.
-    for e in new_entries:
+    for e in new_entries + quiet:
         ledger[e["message_id"]] = e
     save_ledger(ledger)
 
@@ -712,6 +726,8 @@ def selftest() -> bool:
                                 "your usage has crossed a threshold"))
 
     ck("vendor name from sender domain", vendor_from_sender("search-api@brave.com") == "brave")
+    ck("S724: NordVPN and Network Solutions never alert; Google still does",
+       {"nordvpn", "networksolutions"} <= set(NOT_OURS) and "google" not in NOT_OURS)
     ck("vendor name ignores mail subdomains",
        vendor_from_sender("Billing <no-reply@notifications.anthropic.com>") == "anthropic")
 

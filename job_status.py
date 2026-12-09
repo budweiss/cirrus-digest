@@ -507,6 +507,15 @@ def _row(name, cad_h, rec, now, tag="", declared_since=None):
         return f"☑️ {name}{tag}: {rec.get('last_run', '?')[:16]} failed, handled — {rec['handled']}", True
     mark = "✅" if good else "⚠️"
     state = " OVERDUE" if overdue else (" FAILED" if not rec.get("ok") else "")
+    if (not overdue and name in ('foundationrenewal', 'foundationrenewalcumulus')
+            and review_pending(name, rec)):
+        # S724 (Buddy 12-08): the 04:40/04:50 builders hand every completed packet
+        # to the 10:00 automatic review (foundationrenewalauto), which renews it or
+        # warns on its own row. Warning here too fired every renewal morning before
+        # that review had run. Neutral (None), never green: EXPIRED, failed
+        # delivery and missing fixtures carry no completed_review prefix and fail.
+        return (f"⏳ {name}{tag}: {rec.get('last_run', '?')[:16]} packet ready for the "
+                f"10:00 automatic review (foundationrenewalauto reports the result)"), None
     if not overdue and review_pending(name, rec):
         state = " REVIEW NEEDED (completed)"
     # S83: the note used to render ONLY when the row was already bad, so a run
@@ -1272,6 +1281,13 @@ def selftest():
     label, healthy = _row('foundationrenewalauto',24,pending,101)
     ck('completed review is still unhealthy and visibly needs review',
        healthy is False and 'REVIEW NEEDED (completed)' in label)
+    built = {'ok': False, 'epoch': 100, 'last_run': 'synthetic',
+             'note': 'completed_review; answer workflow renewal needs review; ran 9 fixtures, 1 gate failures'}
+    label, healthy = _row('foundationrenewalcumulus', 24, built, 101)
+    ck('S724: a completed packet waits for the 10:00 review: neutral, never green',
+       healthy is None and 'packet ready' in label and 'REVIEW NEEDED' not in label)
+    ck('S724: an expired or undelivered builder run still fails',
+       _row('foundationrenewal', 24, dict(built, note='EXPIRED; ran 9 fixtures'), 101)[1] is False)
     ck('changed renewal records are not relabelled as a completed review',
        not review_pending('foundationrenewalauto',dict(pending,note=pending['note']+' changed_since_packet=1')))
     print("PASS" if not fails else f"{fails} FAILURE(S)")

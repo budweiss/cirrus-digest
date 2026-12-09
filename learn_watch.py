@@ -371,7 +371,7 @@ def default_analyze(text, meta):
 def _read_posts(posts, parse, analyze, browser, results, errors, seen, seen_set,
                 last_ok, seen_path, dry_run):
     from fleet_queue import ResearchQuarantined
-    attempted = succeeded = 0
+    attempted = succeeded = quarantined = 0
     for post in posts:
         text = full_text(post.pop("entry"), post["kind"], parse)
         if len(text) < TEASER:
@@ -399,6 +399,7 @@ def _read_posts(posts, parse, analyze, browser, results, errors, seen, seen_set,
             attempted += 1
             claims = analyze("%s\n\n%s" % (post["title"], text), meta) if text else []
         except ResearchQuarantined as e:
+            quarantined += 1
             # Both completed answers were malformed. Keep a visible failed
             # record and move to the next article; the queue slot is released.
             errors.append("%s: %s" % (post["title"][:50], str(e)[:240]))
@@ -427,7 +428,7 @@ def _read_posts(posts, parse, analyze, browser, results, errors, seen, seen_set,
         if not dry_run:
             seen_path.parent.mkdir(parents=True, exist_ok=True)
             seen_path.write_text(json.dumps({"keys": seen[-SEEN_KEEP:], "last_success": last_ok}, indent=1))
-    return attempted, succeeded
+    return attempted, succeeded, quarantined
 
 
 def run(dry_run=False, limit=LIMIT, feeds=None, parse=None, analyze=None,
@@ -456,7 +457,7 @@ def run(dry_run=False, limit=LIMIT, feeds=None, parse=None, analyze=None,
     results, errors = [], list(feed_errors)
     browser = browser if browser is not None else Browser()
     try:
-        attempted, succeeded = _read_posts(
+        attempted, succeeded, quarantined = _read_posts(
             posts[:limit], parse, analyze, browser, results, errors, seen, seen_set,
             last_ok, seen_path, dry_run)
     finally:
@@ -488,7 +489,7 @@ def run(dry_run=False, limit=LIMIT, feeds=None, parse=None, analyze=None,
                                              "last_success": now.isoformat(timespec="seconds")}, indent=1))
     return {"feeds": len(feeds), "feed_errors": len(feed_errors), "unseen": len(posts),
             "analysis_attempted": attempted, "analysis_succeeded": succeeded,
-            "analysis_failed": attempted - succeeded,
+            "analysis_failed": attempted - succeeded, "analysis_quarantined": quarantined,
             "window_h": round(stats_window), "results": results,
             "processed": len(results), "claims": sum(len(r["claims"]) for r in results),
             "with_claims": sum(1 for r in results if r["claims"]),
@@ -594,6 +595,13 @@ def is_healthy(stats):
     feeds_down = stats["feed_errors"] and stats["feed_errors"] * 2 >= max(stats["feeds"], 1)
     analysis_down = (stats.get("analysis_attempted", 0) > 0
                      and stats.get("analysis_succeeded", 0) < stats["analysis_attempted"])
+    # S724 (Buddy 12-08): one post set aside because both answers were malformed,
+    # with every other analysis done, is a note in the run, not a failed day (5
+    # days of warnings since 11-08). Two or more, or nothing analysed, still fail.
+    if (analysis_down and stats.get("analysis_quarantined", 0) == 1
+            and stats["analysis_attempted"] - stats.get("analysis_succeeded", 0) == 1
+            and stats.get("analysis_succeeded", 0) >= 1):
+        analysis_down = False
     unread_only = (stats.get("unread", 0) > 0
                    and stats.get("analysis_succeeded", 0) == 0)
     return not feeds_down and not analysis_down and not unread_only
@@ -851,7 +859,12 @@ def _selftest(g):
            quarantined_stats['analysis_attempted'] == 2 and quarantined_stats['analysis_succeeded'] == 1
            and set(load_json(quarantined_path, {})['keys']) ==
            {post_key(author_full['link']), post_key('https://x.substack.com/p/a')}
-           and not is_healthy(quarantined_stats))
+           and quarantined_stats['analysis_quarantined'] == 1
+           and is_healthy(quarantined_stats))  # S724: one set-aside post is a note
+        ck("health: two set-aside posts still fail (S724)",
+           not is_healthy(dict(quarantined_stats, analysis_attempted=3, analysis_quarantined=2)))
+        ck("health: one set-aside post with nothing analysed still fails (S724)",
+           not is_healthy(dict(quarantined_stats, analysis_attempted=1, analysis_succeeded=0)))
         quiet_path = Path(td) / "quiet-seen.json"
         quiet = run(browser=FakeBrowser(), feeds=feeds[:1], parse=parse, analyze=lambda t, m: [],
                     seen_path=quiet_path, out_dir=Path(td) / "quiet-out", now=now, pause=0,

@@ -1213,11 +1213,40 @@ def set_status(cid, status, note, commit=None, undo=None, verify_after=None, now
         c["history"].append({"t": now, "status": status, "note": note[:500],
                              **({"commit": commit} if commit else {})})
         _save("cases.json", cases)
+    if status == "fixed" and c.get("job") == "jobs_check":
+        mark_job_handled(c, note, cid)
     if status == "needs-buddy" and was != "needs-buddy":
         notify(f"Needs you, could not be corrected: {_clip(c.get('sample') or c['title'], 500)} "
                f"[{cid}]. {_clip(note, 600)}",
                send=send, now=now)
     return c
+
+
+JOB_LINE_RE = re.compile(r"^\u26a0\ufe0f?\s*([a-z0-9_]+)( \(CUMULUS\))?: ")
+
+
+def mark_job_handled(c, note, cid, run=subprocess.run):
+    """S724 (Buddy 12-08): a fixed jobs_check case also marks that job's failed
+    ledger row handled, so the morning list stops repeating a failure that was
+    dealt with (stratusreview showed FAILED for 23 days after its fix). The
+    job's next real run replaces the mark and an overdue job still alerts
+    (job_status.acknowledge). Best effort: a miss leaves the row as it was."""
+    m = JOB_LINE_RE.match(c.get("title") or "")
+    if not m:
+        return False
+    why = f"Telewarden {cid} fixed: {note}"[:160]
+    try:
+        if m.group(2):
+            import shlex
+            r = run(["ssh", "-o", "BatchMode=yes", "cumulus1",
+                     "cd ~/cirrus-digest && .venv/bin/python job_status.py --handled "
+                     + shlex.quote(m.group(1)) + " " + shlex.quote(why)],
+                    capture_output=True, timeout=60)
+            return r.returncode == 0
+        import job_status
+        return bool(job_status.acknowledge(m.group(1), why))
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def ingest_nimbus(text, now=None):
