@@ -103,6 +103,79 @@ class RenewalAutoTest(unittest.TestCase):
             "fixture_id": "test-fixture", "record_sha256": auto.record_sha(self.record),
             "prior": "prior answer"}]))
 
+    def snow_packet(self, field='judge_evaluations', body=None):
+        key = ('foundation:billsnow', field, 0)
+        self.registry = {'projects': {key[0]: {field: [self.record]}}}
+        for name in ('decisions.json', 'manifest-cumulus.json', 'run-anthropic.json', 'review-priors.json'):
+            p = self.path / name
+            data = json.loads(p.read_text())
+            rows = data['records'] if name == 'decisions.json' else data
+            for row in rows:
+                row.update(route=key[0], field=field)
+                if name == 'run-anthropic.json':
+                    row['response'] = json.dumps(body)
+            p.write_text(json.dumps(data))
+        p = self.path / 'PACKET.txt'
+        p.write_text(p.read_text().replace('foundation:test  evaluations[0]', '%s  %s[0]' % key[:2]))
+        return key
+
+    def snow_answer(self, closing='Please confirm the placeholders.'):
+        section = ('What changed since last week / What did not\n'
+                   'Snowfall estimate: unchanged.\nSources: example, published November 6, 2026.')
+        return dict(material_change=True, reason='A category shift.', refresh_md=section,
+                    email_subject='Outlook (2026-11-09)', email_body=section + '\n' + closing)
+
+    def test_snow_delivery_defect_overrides_unanimity_and_operator_clear(self):
+        self.snow_packet(body=self.snow_answer("which we'll replace with your real numbers"))
+        with patch.object(auto, 'evidence_check', return_value='clear'):
+            records, _, held, details = auto.review_packet(self.path, self.registry, time.time()+7200,
+                lambda *_: {'verdict':'pass'})
+        self.assertEqual((records, held), ([], 1))
+        self.assertEqual(details[0]['status'], 'confirmed_defect')
+        self.assertEqual(details[0]['delivery_failure_cases'], [0])
+
+    def test_snow_delivery_pass_normalizes_and_does_not_gate_members(self):
+        for field, closing in [('judge_evaluations', 'which remain placeholders until you confirm your real numbers'),
+                               ('evaluations', "which we'll replace with your real numbers")]:
+            with self.subTest(field=field):
+                self.snow_packet(field, self.snow_answer(closing))
+                # Update the heading even when the previous subcase was a judge.
+                (self.path / 'PACKET.txt').write_text('# foundation:billsnow  %s[0]  anthropic / model\n'
+                    '--- case synthetic | shape=True identity=True finish=end_turn err=None\n' % field)
+                records, _, held, details = auto.review_packet(self.path, self.registry, time.time()+7200,
+                    lambda *_: {'verdict':'pass'})
+                self.assertEqual((len(records), held, details[0]['status']), (1, 0, 'renewable'))
+
+    def test_snow_delivery_guard_boundaries(self):
+        key = ('foundation:billsnow', 'judge_evaluations', 0)
+        def check(answer):
+            return auto.billsnow_delivery_failures(key, ['REVIEW EVIDENCE (JSON): ' + json.dumps({'NEW':json.dumps(answer)})])
+        a = self.snow_answer('We**\'ll replace the numbers.')
+        self.assertEqual(check(a), [0])
+        a = self.snow_answer(); a['email_body'] = a['email_body'].replace('Sources:', 'References:')
+        self.assertEqual(check(a), [0])
+        a = self.snow_answer(); a.update(material_change=False, refresh_md='', email_body='', email_subject='')
+        self.assertEqual(check(a), [])
+        self.assertEqual(check({'material_change':True}), [0])
+        self.assertEqual(auto.billsnow_delivery_failures(('foundation:other','judge_evaluations',0), ['invalid']), [])
+
+    def test_older_forecast_note_is_scoped_and_preserves_evidence(self):
+        self.snow_packet(body=self.snow_answer())
+        p = self.path / 'run-anthropic.json'; rows = json.loads(p.read_text())
+        source = ('A source published before the baseline is not new evidence, unless it is a published '
+                  'corridor seasonal snowfall forecast whose figures the baseline does not already report; '
+                  'then give its date and do not call it new this week.')
+        rows[0]['user'] = source; p.write_text(json.dumps(rows))
+        item = json.loads((self.path / 'decisions.json').read_text())['records'][0]
+        def evidence():
+            case = auto.complete_cases(self.path, item, ['--- case synthetic'])[0]
+            return json.loads(case.split('REVIEW EVIDENCE (JSON): ',1)[1])
+        e = evidence()
+        self.assertEqual(e['INPUT'], source)
+        self.assertIn('older ENSO or temperature bulletin', e['AUTHORED_FIXTURE_CHECK']['rule'])
+        rows[0]['user'] = 'No exception supplied.'; p.write_text(json.dumps(rows))
+        self.assertNotIn('AUTHORED_FIXTURE_CHECK', evidence())
+
     def tearDown(self):
         self.temp.cleanup()
 

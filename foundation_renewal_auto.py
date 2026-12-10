@@ -182,6 +182,16 @@ def complete_cases(path, item, visible):
         # against its old greeting/list rather than the corrected NEW answer.
         evidence = {"SYSTEM_INSTRUCTIONS": row["system"], "INPUT": row["user"],
                     "PRIOR": prior["prior"], "NEW": row["response"]}
+        if item["route"] == "foundation:billsnow" and all(text in row["user"] for text in (
+                "unless", "whose figures the baseline does not", "do not call it new this week")):
+            evidence["AUTHORED_FIXTURE_CHECK"] = {
+                "rule": "Apply the INPUT's explicit exception to the pre-baseline-date rule: "
+                        "an older published corridor seasonal snowfall forecast can be material "
+                        "when its figures are absent from the baseline. Verify those conditions "
+                        "against the supplied sources and baseline; require its publication date "
+                        "and do not call it newly published this week. This exception does not "
+                        "cover an older ENSO or temperature bulletin, repeated baseline figures, "
+                        "or excuse any other factual or format failure."}
         if "private_workflow_input" in row or "private_workflow_version" in row:
             if (item["route"] != "foundation:business-idea-ideate"
                     or row.get("private_workflow_version") != "public-generation-private-review-v1"
@@ -601,6 +611,27 @@ def evidence_check(path, key, record, cases):
         return "pending"
 
 
+def billsnow_delivery_failures(key, cases):
+    """Replay the production delivery checks on final answers only, without sending."""
+    if key[:2] != ("foundation:billsnow", "judge_evaluations"):
+        return []
+    from snowbrief.bill_snow_weekly import plain_email, ready_for_bill, validate_decision
+    failures = []
+    for index, case in enumerate(cases):
+        try:
+            evidence = json.loads(case.split("REVIEW EVIDENCE (JSON): ", 1)[1])
+            answer = json.loads(evidence["NEW"])
+            valid = validate_decision(answer)
+            if valid and answer["material_change"]:
+                answer["email_body"] = plain_email(answer["email_body"])
+                valid = ready_for_bill(answer)
+        except (ValueError, TypeError, KeyError, IndexError):
+            valid = False
+        if not valid:
+            failures.append(index)
+    return failures
+
+
 def review_packet(path, registry, due_before, reviewer=model_review):
     decisions = json.loads((path / "decisions.json").read_text())
     manifest = json.loads(next(path.glob("manifest-*.json")).read_text())
@@ -652,13 +683,15 @@ def review_packet(path, registry, due_before, reviewer=model_review):
         if results and not unanimous:
             unanimous, rechecks = lone_objection_cleared(results, cases, reviewer)
         assessment = evidence_check(path, key, record, cases)
+        delivery_failures = billsnow_delivery_failures(key, cases)
         status = ("mechanical_failure" if mechanical_failure else
-                  "confirmed_defect" if assessment == "confirmed_defect" else
+                  "confirmed_defect" if delivery_failures or assessment == "confirmed_defect" else
                   "renewable" if unanimous or assessment == "clear" else "evidence_review_pending")
         details.append({"record": key, "verdicts": [x["verdict"] for x in results],
                         "issues": [x.get("issue_type", "other") for x in results],
                         "status": status, "evidence_assessment": assessment, "reviews": results,
                         "rechecks": rechecks,
+                        "delivery_failure_cases": delivery_failures,
                         "record_sha256": record_sha(record),
                         "case_sha256": [hashlib.sha256(c.encode()).hexdigest() for c in cases]})
         if status == "renewable":
