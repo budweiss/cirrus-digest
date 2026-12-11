@@ -37,8 +37,22 @@ if ! printf '%s' "$LABEL" | grep -qE '^com\.(cirrus|cowork|ollama)\.[0-9A-Za-z_.
     exit 2
 fi
 
+# S732 (Buddy: "Yes, log restarts"): a system restart goes through the box
+# change log, so it records who and why (CLAUDE.md "Box changes leave a
+# reason"). Callers pass COWORK_CHANGE_BY / COWORK_CHANGE_WHY; without them the
+# entry still records the label, the time and the sudo user. A missing logger
+# never blocks the restart: it is said out loud instead.
+CC="${COWORK_CHANGE_BIN:-/usr/local/bin/cowork-change}"
+LOGGED=()
+if [ -x "$CC" ]; then
+    LOGGED=("$CC" --by "${COWORK_CHANGE_BY:-restart_job.sh}" \
+            --why "${COWORK_CHANGE_WHY:-restart $LABEL; the caller gave no reason}" --)
+else
+    echo "  !! $CC missing: this restart is NOT logged"
+fi
+
 if sudo launchctl print "system/$LABEL" >/dev/null 2>&1; then
-    if sudo launchctl kickstart -k "system/$LABEL" 2>&1; then
+    if sudo ${LOGGED[@]+"${LOGGED[@]}"} launchctl kickstart -k "system/$LABEL" 2>&1; then
         echo "  restarted: system/$LABEL"
         exit 0
     fi
