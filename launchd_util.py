@@ -34,6 +34,11 @@ See docs/TOOLING-TRAPS.md T51.
 
 import os
 import subprocess
+import sys
+
+# S732 (Buddy: "wrap kickstart_cmd through cowork-change too"): a system restart
+# records who and why on the box (CLAUDE.md "Box changes leave a reason").
+COWORK_CHANGE = "/usr/local/bin/cowork-change"
 
 
 def launchctl_target(label):
@@ -56,7 +61,7 @@ def launchctl_target(label):
     return "gui/%d/%s" % (os.getuid(), label)
 
 
-def kickstart_cmd(target):
+def kickstart_cmd(target, why=None):
     """The argv that actually restarts `target` — sudo-ed when it has to be.
 
     GUI-domain agents are deliberately left alone: they run as this user, and
@@ -69,9 +74,25 @@ def kickstart_cmd(target):
     Safe to sudo: every caller matches the label against an exact-match
     allowlist before reaching here (T11), and argv stays a LIST, so no shell is
     involved.
+
+    S732: a system restart runs under cowork-change, which logs who (this
+    program) and why (`why`, or a default naming the job) before it runs and
+    returns the kickstart's own exit code. A missing logger never blocks the
+    restart: it is said on stderr instead. A job that restarts ITSELF (the API
+    deploying com.cirrus.api) is killed mid-call, so its entry may lack the
+    `end` line; the `start` line is written first for exactly that case.
     """
     if target.startswith("system/"):
-        return ["sudo", "-n", "launchctl", "kickstart", "-k", target]
+        cmd = ["launchctl", "kickstart", "-k", target]
+        if os.access(COWORK_CHANGE, os.X_OK):
+            prog = os.path.basename(sys.argv[0] if sys.argv and sys.argv[0] else "") or "python"
+            label = target.split("/", 1)[1]
+            cmd = [COWORK_CHANGE, "--by", prog,
+                   "--why", why or "restart %s from %s; no reason given" % (label, prog), "--"] + cmd
+        else:
+            sys.stderr.write("launchd_util: %s missing; restart of %s is NOT logged\n"
+                             % (COWORK_CHANGE, target))
+        return ["sudo", "-n"] + cmd
     return ["launchctl", "kickstart", "-k", target]
 
 
@@ -140,6 +161,37 @@ def selftest():
     ok("argv is a list, so no shell is involved",
        isinstance(sys_cmd, list) and all(isinstance(a, str) for a in sys_cmd))
     ok("-k is present (restart, not just start)", "-k" in sys_cmd)
+
+    # S732: system restarts go through cowork-change; tested against a stand-in
+    # path so the answer is the same on the MacBook and on CIRRUS.
+    global COWORK_CHANGE
+    import tempfile
+    saved = COWORK_CHANGE
+    with tempfile.TemporaryDirectory() as d:
+        fake = os.path.join(d, "cowork-change")
+        with open(fake, "w") as fh:
+            fh.write("#!/bin/sh\n")
+        os.chmod(fake, 0o755)
+        COWORK_CHANGE = fake
+        after = lambda argv, flag: argv[argv.index(flag) + 1:] if flag in argv else [None]
+        w = kickstart_cmd("system/com.cirrus.api")
+        ok("a system restart runs under cowork-change, sudo-ed and non-interactive",
+           w[:3] == ["sudo", "-n", fake])
+        ok("...with the real kickstart after `--`",
+           after(w, "--") == ["launchctl", "kickstart", "-k", "system/com.cirrus.api"])
+        ok("...--by names this program", after(w, "--by")[0] == (os.path.basename(sys.argv[0]) or "python"))
+        why = after(w, "--why")[0] or ""
+        ok("...the default --why names the job and is long enough to be accepted",
+           "com.cirrus.api" in why and len(why) >= 8)
+        g = kickstart_cmd("system/com.cirrus.bot", why="deploy pulled new code")
+        ok("...a caller's reason is used", after(g, "--why")[0] == "deploy pulled new code")
+        ok("a gui/ target is never wrapped or sudo-ed",
+           kickstart_cmd("gui/501/com.ollama.serve") == ["launchctl", "kickstart", "-k", "gui/501/com.ollama.serve"])
+        COWORK_CHANGE = os.path.join(d, "missing")
+        m = kickstart_cmd("system/com.cirrus.bot")
+        ok("a missing logger still restarts: the plain sudo kickstart",
+           m == ["sudo", "-n", "launchctl", "kickstart", "-k", "system/com.cirrus.bot"])
+    COWORK_CHANGE = saved
 
     # launchctl_target must never invent a domain it did not verify. On a box
     # with no such job the answer is the GUI fallback, never system/.
