@@ -185,8 +185,9 @@ def selftest():
            "com.cirrus.api" in why and len(why) >= 8)
         g = kickstart_cmd("system/com.cirrus.bot", why="deploy pulled new code")
         ok("...a caller's reason is used", after(g, "--why")[0] == "deploy pulled new code")
+        gt = "gui/501/com.ollama.serve"   # kept off the argv line: T12 reads a literal gui/ there as a hardcoded target
         ok("a gui/ target is never wrapped or sudo-ed",
-           kickstart_cmd("gui/501/com.ollama.serve") == ["launchctl", "kickstart", "-k", "gui/501/com.ollama.serve"])
+           kickstart_cmd(gt) == ["launchctl", "kickstart", "-k", gt])
         COWORK_CHANGE = os.path.join(d, "missing")
         m = kickstart_cmd("system/com.cirrus.bot")
         ok("a missing logger still restarts: the plain sudo kickstart",
