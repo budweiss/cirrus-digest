@@ -32,6 +32,14 @@
       "lane": "hardware",
       "why": "Buddy authorized this named video and targeted future technical-learning uploads; no historical channel backfill. Compare general-agent skills and instruction maintenance with existing Cowork workflows.",
       "verified": "2026-11-29: identity registered in docs/CREATOR-REVIEWS.md; exact video identity rechecked before review"
+    },
+    "samwitteveen": {
+      "name": "Sam Witteveen",
+      "handle": "@samwitteveenai",
+      "channel_id": "UC55ODQSvARtgSyc8ThfiepQ",
+      "lane": "hardware",
+      "why": "Practical coverage of open local LLMs, model families, inference runtimes and agent tooling. Review Inkling 2 Mini and comparable releases for tests relevant to MacBook, CIRRUS and CUMULUS; treat creator claims as leads and verify them on our systems.",
+      "verified": "2026-12-01: channel page identity and live RSS title 'Sam Witteveen'; 15 videos in feed"
     }
   },
   "videos": [
@@ -2123,6 +2131,16 @@
       "published": "2026-11-23",
       "date_verified": false,
       "priority": 0.5,
+      "tab": "videos"
+    },
+    {
+      "video_id": "W8MYFyGxSas",
+      "title": "Inkling 2 Mini - The Qwen 27B Killer?",
+      "creator": "samwitteveen",
+      "channel_id": "UC55ODQSvARtgSyc8ThfiepQ",
+      "url": "https://www.youtube.com/watch?v=W8MYFyGxSas",
+      "date_verified": false,
+      "priority": 0.6,
       "tab": "videos"
     }
   ],
