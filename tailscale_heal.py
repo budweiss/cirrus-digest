@@ -44,6 +44,10 @@ EXPECT = ("cirrus", "cumulus1", "cumulus2")
 TAG = "tag:server"
 LAUNCHD = "system/homebrew.mxcl.tailscale"
 PLIST = "/Library/LaunchDaemons/homebrew.mxcl.tailscale.plist"
+# S732 (Buddy: "Yes, wrap it"): a repair restart records who and why on the box
+# (CLAUDE.md "Box changes leave a reason").
+COWORK_CHANGE = "/usr/local/bin/cowork-change"
+REPAIR_WHY = "tailscale self-heal: tailscaled was down, restarting it"
 C2_ADDR = "buddy@192.168.100.11"                  # cumulus2 over the C1-C2 private link
 C2_KEY = Path.home() / ".ssh" / "tailscale_heal_c2"
 OAUTH_SUFFIX = "?ephemeral=false&preauthorized=true"  # oauthkey defaults: ephemeral=TRUE
@@ -441,15 +445,25 @@ def wait_running(cfg, secs=60):
     return probe(cfg)
 
 
-def repair_daemon(cfg):
+def logged(cmd, why=REPAIR_WHY):
+    """The sudo argv for a service change, run under cowork-change when it is
+    installed, so the box's change log says who and why (S732). It returns the
+    command's own exit code. A missing logger never blocks a repair."""
+    if os.access(COWORK_CHANGE, os.X_OK):
+        return ["sudo", "-n", COWORK_CHANGE, "--by", "tailscale_heal.py", "--why", why, "--"] + cmd
+    return ["sudo", "-n"] + cmd
+
+
+def repair_daemon(cfg, _run=None, _svc=None):
+    r = _run or run
     if cfg["svc"] == "launchd":
-        svc = service(cfg)
-        cmd = (["sudo", "-n", "launchctl", "kickstart", "-k", LAUNCHD] if svc["loaded"]
-               else ["sudo", "-n", "launchctl", "bootstrap", "system", PLIST])
-        rc, _, err = run(cmd, 30)
+        svc = _svc or service(cfg)
+        cmd = logged(["launchctl", "kickstart", "-k", LAUNCHD] if svc["loaded"]  # T51-OK: logged() adds sudo -n
+                     else ["launchctl", "bootstrap", "system", PLIST])
+        rc, _, err = r(cmd, 30)
     else:
-        run(["sudo", "-n", "systemctl", "reset-failed", "tailscaled"], 15)
-        rc, _, err = run(["sudo", "-n", "systemctl", "start", "tailscaled"], 60)
+        r(["sudo", "-n", "systemctl", "reset-failed", "tailscaled"], 15)
+        rc, _, err = r(logged(["systemctl", "start", "tailscaled"]), 60)
     return rc, err
 
 
@@ -990,6 +1004,37 @@ def selftest():
     ck("advertised(): unreadable -> None (caller falls back to status tags)",
        advertised(HOSTS["cirrus"], _run=lambda c, t: (1, "", "x")) is None
        and advertised(HOSTS["cirrus"], _run=lambda c, t: (0, "not json", "")) is None)
+
+    # S732: a repair restart runs under cowork-change; a stand-in path keeps the
+    # answer the same on the MacBook and on the boxes.
+    global COWORK_CHANGE
+    saved_cc = COWORK_CHANGE
+    with tempfile.TemporaryDirectory() as d:
+        fake_cc = os.path.join(d, "cowork-change")
+        with open(fake_cc, "w") as fh:
+            fh.write("#!/bin/sh\n")
+        os.chmod(fake_cc, 0o755)
+        COWORK_CHANGE = fake_cc
+        got = []
+        cap = lambda c, t: got.append(c) or (0, "", "")
+        repair_daemon(HOSTS["cirrus"], _run=cap, _svc={"loaded": True})
+        repair_daemon(HOSTS["cirrus"], _run=cap, _svc={"loaded": False})
+        repair_daemon(HOSTS["cumulus1"], _run=cap)
+        tail = lambda c: " ".join(c[c.index("--") + 1:]) if "--" in c else ""
+        head = ["sudo", "-n", fake_cc, "--by", "tailscale_heal.py", "--why", REPAIR_WHY, "--"]
+        ck("repair: a loaded CIRRUS daemon is kickstarted under cowork-change",
+           got[0][:len(head)] == head and tail(got[0]) == "launchctl kickstart -k " + LAUNCHD)
+        ck("repair: an unloaded one is bootstrapped under cowork-change",
+           got[1][:len(head)] == head and tail(got[1]) == "launchctl bootstrap system " + PLIST)
+        ck("repair: Linux clears the failed state, then starts under cowork-change",
+           " ".join(got[2]) == "sudo -n systemctl reset-failed tailscaled"
+           and got[3][:len(head)] == head and tail(got[3]) == "systemctl start tailscaled")
+        COWORK_CHANGE = os.path.join(d, "missing")
+        got = []
+        repair_daemon(HOSTS["cumulus1"], _run=cap)
+        ck("repair: a missing logger still repairs, as the plain sudo command",
+           " ".join(got[1]) == "sudo -n systemctl start tailscaled")
+    COWORK_CHANGE = saved_cc
     print("selftest: %d failed" % len(fails))
     return 1 if fails else 0
 
