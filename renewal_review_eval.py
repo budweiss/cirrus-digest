@@ -192,11 +192,17 @@ def quiet(now_hm, stop_at):
 
 
 def order(items):
-    """Defects first, then records the original reviewers split on, then the rest."""
+    """Alternate defect and clear records, each side led by the ones the original
+    reviewers split on, so a capped run measures both missed defects and false alarms."""
     def split(i):
         h = i.get("historic") or {}
         return len(h.get("votes") or {}) > 1
-    return sorted(items, key=lambda i: (i["label"] != "defect", not split(i)))
+    sides = [sorted((i for i in items if i["label"] == lab), key=lambda i: not split(i))
+             for lab in ("defect", "clear")]
+    out = []
+    for n in range(max(len(s) for s in sides) if items else 0):
+        out += [s[n] for s in sides if n < len(s)]
+    return out
 
 
 def summarize(rows):
@@ -357,10 +363,13 @@ def selftest():
                                        "missed_defects": 1, "false_alarm_rate": 0.5, "caught_rate": 0.667})
     check("quiet window", [quiet(t, "03:30") for t in ("03:29", "03:30", "10:29", "10:30", "23:59")],
           [False, True, True, False, False])
-    check("defects and split votes first", [i["record"] for i in order([
+    check("alternate labels, split votes first", [i["record"] for i in order([
         {"record": "c", "label": "clear", "historic": None},
         {"record": "s", "label": "clear", "historic": {"votes": {"pass": 3, "fail": 1}}},
-        {"record": "d", "label": "defect", "historic": None}])], ["d", "s", "c"])
+        {"record": "d", "label": "defect", "historic": None},
+        {"record": "e", "label": "defect", "historic": None},
+        {"record": "f", "label": "defect", "historic": None}])], ["d", "s", "e", "c", "f"])
+    check("order of nothing", order([]), [])
     check("historic scoring", [r["outcome"] for r in score_historic([
         {"record": ["r"], "packet": "p", "label": "clear", "historic": {"votes": {"pass": 2, "fail": 2}}},
         {"record": ["r"], "packet": "p", "label": "defect", "historic": {"votes": {"pass": 4}}},
