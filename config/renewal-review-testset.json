@@ -1,0 +1,3455 @@
+[
+ {
+  "case_sha256": [
+   "51acc34516fd89beaf47e94bb4fa9cbb9e77c37fe15b28a00b94c33fa51ce6e7",
+   "7cec00436c7111494a5f21a0aebcb590d5aa0482951817e71a58945cd81fe024",
+   "655d28f0b5c86e19576db52cfccaca9b4e328774ee17080efbb4c3b16c2dd228"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "pass": 2,
+    "unsure": 1
+   }
+  },
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-20261017-0441-cumulus",
+  "record": [
+   "foundation:alopecia-brief",
+   "judge_evaluations",
+   0
+  ],
+  "sources": [
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "b733147a932e74008cae149e96abfd62060ca57068d595934cba6912255275aa",
+   "98d6d0246f3466ed591d8fe1525e0fdcf28343f33da59f0fd4ac03c16c15035f",
+   "0a0a6d735d91ac0fb099a0b31ff92d761c42b56ca33f27265e979186f8989077"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "pass": 2,
+    "unsure": 1
+   }
+  },
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-20261017-0441-cumulus",
+  "record": [
+   "foundation:alopecia-brief",
+   "judge_evaluations",
+   1
+  ],
+  "sources": [
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "c36989c9663e44e546be931a60b24b7d43cebb8b62687ca0ab767fdc25c0c533",
+   "0338b09ec54ca4452782f67d5e325d285816d61cd45ec491823256734a419f2f",
+   "0d5e4fa50c2aac54a866b7a26364ecc658bc70d69c0bf2a889922a19d244482f"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 1,
+    "pass": 5
+   }
+  },
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-20261017-0441-cumulus",
+  "record": [
+   "foundation:business-idea-gate",
+   "evaluations",
+   1
+  ],
+  "sources": [
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "1b4895f10fc59fa2310a94a221d4a86b09994caca66978f82014d07fa2963f63",
+   "2c15890762ce86007d3638ff5097cb867c6d2434268cd607ec41ef71672af370",
+   "494c6a3c8eb6c5db91cd93d6613ec659f22c6d8764d8c1d85392c0c1d9e8610c"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 1,
+    "pass": 1
+   }
+  },
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-20261017-0441-cumulus",
+  "record": [
+   "foundation:entity-kb-deep-research",
+   "evaluations",
+   1
+  ],
+  "sources": [
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "9424af4904134fb8cc7040b0382c2f282b3b3da4939b941ce9e1a20080ad59a5",
+   "5541c6dff3ea9a9e904888add844689768becb34272cbd88f86641029f391313",
+   "43d2195a3d0ec33e904b4b620d076e6f2a98dc682ce9872b7a2249add83baea9"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "pass": 1,
+    "unsure": 1
+   }
+  },
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-20261017-0441-cumulus",
+  "record": [
+   "foundation:halftime:catalogue:program",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "6ab8a6de005a6d0707823eb509ec8730d74a1249cb0a544a3f0f60eee17ab946",
+   "7a32a2352cea7458da8eaaf6f119216a3792188176ab69206aecb668b8b98e0e",
+   "3996d3fce0f6955f67514eb0d92ca8ca70c353ec2b10f6d2a924fed139e56e19"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "pass": 1,
+    "unsure": 1
+   }
+  },
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-20261017-0441-cumulus",
+  "record": [
+   "foundation:halftime:catalogue:program",
+   "evaluations",
+   1
+  ],
+  "sources": [
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "6b73375f2b219f98d98202bddec33c0a5c57089cdea355b66593904e796e68c7",
+   "d5962c30551ea792135843c4b7f8e9ddad9bdd41f8d021e34b6cc356c35aea00",
+   "a721f038464e6776cf9c7382d06785e82bc5853046a12425aa771fe5f05cb8e0",
+   "39257ed6a7b78c9f52a63faaa8315a5d0ce2a149da37bcf85733aa9c275bc259"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 1,
+    "pass": 1
+   }
+  },
+  "label": "clear",
+  "n_cases": 4,
+  "packet": "renewal-20261017-0441-cumulus",
+  "record": [
+   "foundation:research:decompose",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "18cf1fcd1152b7a845e3a40ca2b241d40b6a9f2eabf4e784cc3f8d21ffed048d",
+   "f89f64b976bd75fbe43fbebf77fa1bc8aff789d39e5d13edf4a8b6bf35ec9a9d",
+   "73dfdebf1b07822e4774cf1547a577a14f2ff21a769ababd1cea5bec92de7a99",
+   "7f5bdde637b28e4bc510b8d0aaf7e5c1a22a09afaca6b750a0f707adc570c723"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 1,
+    "pass": 1
+   }
+  },
+  "label": "clear",
+  "n_cases": 4,
+  "packet": "renewal-20261017-0441-cumulus",
+  "record": [
+   "foundation:research:decompose",
+   "evaluations",
+   1
+  ],
+  "sources": [
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "659b6568524bb04e00bc59bc5f4cb0be78f494aab7c81c2b27235bba957aad2f",
+   "28f941ea3103098882fe17fed871f7547f4e28237f4fa54984707f2ef4b0db25",
+   "52fe4e465e39b8a002c93cd57ce78b2ef8c292fceed370e213cabbbeea1d916c"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 1,
+    "pass": 1
+   }
+  },
+  "label": "defect",
+  "n_cases": 3,
+  "packet": "renewal-20261017-1325-cumulus",
+  "record": [
+   "foundation:business-idea-feed-discovery",
+   "evaluations",
+   1
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "76acccec98baf41cd090f241a87733c299ba0af99f03c6fc6c38a8ce483f3248",
+   "73ee841d607eb85fa1097acb7af5251cbbba220171f12f09a8932ead89e232e7",
+   "b424cfab1608e659f01c05d642803691296f9a99f1c8772177ee6dd337d411ff"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "pass": 1,
+    "unsure": 1
+   }
+  },
+  "label": "defect",
+  "n_cases": 3,
+  "packet": "renewal-20261017-1325-cumulus",
+  "record": [
+   "foundation:business-idea-ideate",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "8436482b51cafe1a59c8ac6c47ebf102bc3c9e637ed5ea3d406b543d524e89d7",
+   "70f3267cbf9c812e2bac49ef8788b64456ec8bc8e4628d0938bcc07a0658340e",
+   "6d14fdff8d1bf29ac2b58f8a79456b903931af5a20baada286add24ff54de382"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 1,
+    "pass": 1
+   }
+  },
+  "label": "defect",
+  "n_cases": 3,
+  "packet": "renewal-20261017-1325-cumulus",
+  "record": [
+   "foundation:entity-kb-deep-research",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "2711995384a2c1c951dc3992d648eef8c571e89c750f006f9330bf73fad1aa05",
+   "11dbed01ca6a95d764c7e9b2534169cc0c06609159568c8deb5fcdfc93a22f37",
+   "1da2cb46c7e5d31fdb1e4f2eb5f30ef269b0620a98a93f36d45923d3c28de445",
+   "42c9e9997c75dcc902c49590775ce35a02176d180946253efbf57c407a22d045",
+   "9ede5352a0c76ccf113182b1990251fb8f3719f0d3ee1219b7f648c593311fad",
+   "b022c23d710b7812fee091754551a1637ca649d0248e530fe2d02f3fcad11aef"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 1,
+    "pass": 1
+   }
+  },
+  "label": "clear",
+  "n_cases": 6,
+  "packet": "renewal-20261017-1325-cumulus",
+  "record": [
+   "foundation:halftime:events",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "327657e77634e9f73b94654c15e4bf37d1d47bd185ec8b087cd39b278398234a",
+   "bb99e643791dd233c52cef012bb7a08e1933708320ceeace2a58e760f4ffd4bc",
+   "548bd4f3659cb0c00e3fdd97e03f55ab21a79a54f50b6ef3ca9b6b5f45fb84fb",
+   "53d717ba0913a321205ec64e063be7498586a11715ea789835114a5c776857ac",
+   "067163438e5eeb5f4dd1232fd183ec44eaa174d1cc126b4963c3744352284936",
+   "699757177ba401a72c5ba18de5920eefe520a227a2e7d4f08e1b5d3a7c56b1e3"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 1,
+    "pass": 5
+   }
+  },
+  "label": "clear",
+  "n_cases": 6,
+  "packet": "renewal-20261017-1325-cumulus",
+  "record": [
+   "foundation:halftime:events",
+   "evaluations",
+   1
+  ],
+  "sources": [
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "d3b0896c632db1a7d12eec382a88ae0c1c8eb66719225d44265a713f531203d8",
+   "a4958b554f9d529873b0fbbc9f7a2b94cadc6b9df81e48cea93725e4bf3bf31a",
+   "11840b27a6ca78b7c2bd3bc2dad5cdd2237f0c2e43e5895bba7ae2512a1f434e"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "pass": 6
+   }
+  },
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-20261017-1325-cumulus",
+  "record": [
+   "foundation:hoa-leads",
+   "evaluations",
+   1
+  ],
+  "sources": [
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "922b185950ee10e466a171e0624548096b074b58c7001ca81594dd9b6689d5ef",
+   "79ce37d16dc56f53f10819aeeb0f03ac2932c6052ddc95663d23674de920fe5a",
+   "0d49e57eca6773fd288724fbb4fd1f5d11b90d4314470724341d01faed0c19ab"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "pass": 6
+   }
+  },
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-20261017-1325-cumulus",
+  "record": [
+   "foundation:research:synthesise",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "9957ac877bbddd313055d4063b92ab03bb246be98ab49fbe42d5a97c603421c7",
+   "8a463f1cffa3102140d053f65a0b6e2c6a2460744979a096141ab0a91f2be50b",
+   "3a3c5c3288ae5c8772427b5f6c45d78c33a39d80dc5d644279160a638a7fefb0"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 1,
+    "pass": 5
+   }
+  },
+  "label": "defect",
+  "n_cases": 3,
+  "packet": "renewal-20261021-0751-cumulus",
+  "record": [
+   "foundation:alopecia-brief",
+   "evaluations",
+   1
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "0cc45f6ba8d2dd8ddd4108b70f20dc704ab0b48f3eeb3feecea757d918b3ec86",
+   "ce6251bf20f3facb38bd90b939d63c6bb62e52367cc40eeb4d43af93c797ddc9",
+   "c8b0e5806cc64dde3c8090dd07e0141eb4dd6fb5ff9f95bbdc86d96be46bca5f"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 2,
+    "pass": 4
+   }
+  },
+  "label": "defect",
+  "n_cases": 3,
+  "packet": "renewal-20261021-0751-cumulus",
+  "record": [
+   "foundation:alopecia-brief",
+   "judge_evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "6d4634028c125071a4eaaecbe757a2ef6b88abe41efc0156e0160ef73cd62b09",
+   "f97ff68ebf415df19e19f118f04272b894178cb5556d6262edc47b8ed38ded19",
+   "7d90938e06f24a21f6457900e8ee31b7542ac628489af06f3f25d630014957c1",
+   "f8de287e9273a085a933a73b44d7aead0d46503fd76bacd927497a4f047368cc",
+   "2f573a7a3cebf7706f07e3db37dcff336ca049a81e779bba6f0ac47169e2f5fb"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 3,
+    "pass": 7
+   }
+  },
+  "label": "defect",
+  "n_cases": 5,
+  "packet": "renewal-20261021-0751-cumulus",
+  "record": [
+   "foundation:billsnow",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "8a79ab91c6cbeeed279cad707ac3c82a5edd81fcee32f8715d894ae66a005eee",
+   "b458555ce54a895cc853d7978abb0aea71de700e249b4e6bc78b38393ab82449",
+   "26dd8588d4bb89b1172dbe2f3ab7e990b840e9da1c015158e7ffa76362a46bad"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 2,
+    "pass": 4
+   }
+  },
+  "label": "defect",
+  "n_cases": 3,
+  "packet": "renewal-20261021-0751-cumulus",
+  "record": [
+   "foundation:business-idea-estimate",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "d94bda155849227d1fcec95f137c629281835b797fbc1bb46d6180d92de6ce39",
+   "f0032c47e311a6ee58f4820c6bab8c5b20f5e01e7dd626769324035b200806a5",
+   "ade31700c7592dcd2b4f4dc8ad10888e833e3e993a7cd663cd7d5f060931b79e"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 1,
+    "pass": 5
+   }
+  },
+  "label": "defect",
+  "n_cases": 3,
+  "packet": "renewal-20261021-0751-cumulus",
+  "record": [
+   "foundation:dev-agent-repair",
+   "evaluations",
+   1
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "9424af4904134fb8cc7040b0382c2f282b3b3da4939b941ce9e1a20080ad59a5",
+   "b00a34a149e5131b0c156354fb5b56cecb53a90d06cd1004aa2dafddfad296f1",
+   "ec3a9dcb6412154725d3c34e5bc8a3af743447497f75922ec8afc8cbc3ff3f50"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 2,
+    "pass": 4
+   }
+  },
+  "label": "defect",
+  "n_cases": 3,
+  "packet": "renewal-20261021-0751-cumulus",
+  "record": [
+   "foundation:halftime:catalogue:program",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "c2c7fdf53392f98566c6279d4cc06bbe71ad74606b9f98f6f02e7df2feb4a00d",
+   "53cfe3ed3600ef0ae643ec2480b7d2da4de7251c77f72b430c9c78b7c6105d0b",
+   "89e19bda97165614502ae152ddda1da4f2667bd9921c72ae695a53eb172f1024"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 2,
+    "pass": 4
+   }
+  },
+  "label": "defect",
+  "n_cases": 3,
+  "packet": "renewal-20261021-0751-cumulus",
+  "record": [
+   "foundation:halftime:catalogue:variety",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "62e83cd4ac9b74dabe3b96e90a46aa29ea2786e377343049a1d1677a293d1bd1",
+   "e720de561350e49e15dd704dfec311eee4239de9d738dcd947a1c2a128d57e52",
+   "8fccfacc2e8f1a6d44c17fca00b8610248489e4029dc1c5af0fe6339e6c68795",
+   "d4377ae23a87f5e25a54713cdcefcdf5c6d34374d8105fe068e776cfdbf92e22",
+   "239f4d2f8449fae774c3a6aa423fb000ff5c38222ab03a8ccec1695b04d64caa",
+   "ec6cb982ef48c55538bfdf6303de6ccb146a0c7cb8b0be6b36a5b8d416fbce60"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 2,
+    "pass": 10
+   }
+  },
+  "label": "defect",
+  "n_cases": 6,
+  "packet": "renewal-20261021-0751-cumulus",
+  "record": [
+   "foundation:halftime:events",
+   "evaluations",
+   1
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "5e9b320e06a94d701310060dcb9ecc46c87c035a7f15ddd5f43e5067439fbd48",
+   "19e8573ed0de8274e8e9bb2c247dc83bd4abf676de6bdad855609a6e97107ae4",
+   "b992659f641dc571d13672262c8c36409b80f56d85551299bd58ff5329a8f3d4"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 4,
+    "pass": 2
+   }
+  },
+  "label": "defect",
+  "n_cases": 3,
+  "packet": "renewal-20261021-0751-cumulus",
+  "record": [
+   "foundation:intake-answer",
+   "evaluations",
+   3
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "31c111b33e410463bf3a7e6983e9964cd8a18e618ab848a1929ce6f00aaab429",
+   "63cf864b73fb4ede792343058d0086a5d5762738bb3b109d0ef53e3ecb75c64e",
+   "d15472d6eedbdf8ee205b9eb993e8c3ffddceb3b9fde0989ec03f635e49f823c",
+   "7f1f1fb7124b92b9f8ee1420ef75867bb8519008ee617d4af6c3da214604c1ed"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 2,
+    "pass": 6
+   }
+  },
+  "label": "defect",
+  "n_cases": 4,
+  "packet": "renewal-20261021-0751-cumulus",
+  "record": [
+   "foundation:research:decompose",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "52e358c18b968a853f2d958a529ef131bb99e556df931da1fbeeb0fa9e6ecd05",
+   "dc1fecee6b93dce781d0bfab4251ee99845641866a54046ecc340091b7687c8a",
+   "d6bc47ed30a60bdda6df665d8498a719c8c4e1aa72625e725f86fa0eb27c2dd2",
+   "a4f3539e178bf738795cc8e19e1f1c2a32b19841fc7b11580821fe043b9a88aa"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 1,
+    "pass": 7
+   }
+  },
+  "label": "clear",
+  "n_cases": 4,
+  "packet": "renewal-20261021-0751-cumulus",
+  "record": [
+   "foundation:research:decompose",
+   "evaluations",
+   1
+  ],
+  "sources": [
+   "operator",
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "104d2c983256ecff23411f782d4123473efc15e9c2de92bea93b5e6564a8673f",
+   "748ffe90f3bfeac36f070e52f669c774b124b88b6f3ac7b84ac1082fa730998c",
+   "c907323427a2c28bb1babe1e07826573c3101b679ea5ab6db755f00518f73758"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 1,
+    "pass": 5
+   }
+  },
+  "label": "defect",
+  "n_cases": 3,
+  "packet": "renewal-20261021-0751-cumulus",
+  "record": [
+   "foundation:research:synthesise",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "9a579d9e16677802d3dfb873d16366e0c1f06032eb846d6c434002c421576237",
+   "db7a57f305366c2fb5df81fa86092540cea3fdc5b95ecc84b8be9fdb68424d1b",
+   "ebe4873de6c9914b1a8c5b1aa0656787d51850b5a693a09e81c4f002a3d04963"
+  ],
+  "historic": null,
+  "label": "defect",
+  "n_cases": 3,
+  "packet": "renewal-20261021-1801-s478-candidate",
+  "record": [
+   "foundation:research:synthesise",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "7082d4dd76688284a9a7043db38755c3ad607b13c4340114f3e5391dfb4b870f",
+   "f668980365d66d8aa934073bb5b47b338aa585017ccfa06826e97724e4c54d5d",
+   "d307ebf9baf327f0b2910a480061b906ba3b1fbec0d5c9e3997cab5dee325d73"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-20261021-1828-s478-round2",
+  "record": [
+   "foundation:business-idea-estimate",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator",
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "d91c7f42530dd057b588d954f059314d624f416b10a59821777cd9271b73f645",
+   "a5072de3faf276698da0938abf347fc4fa63ad2d0153b39269e516104d3e3c63",
+   "593d848dd64c939740b5d2d7f6f3c39a448f5e08aace7436468c4f6efd95333a"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-20261021-1828-s478-round2",
+  "record": [
+   "foundation:dev-agent-repair",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator",
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "b2ee9fdba7058c10121e28e83f8d3b8396335c69cd2e473026e0a50e4d95a79a",
+   "49b091754b5f7051b4d3062c4d8241c301b2086b86c7ae5517baae636361adf8",
+   "ce5ebf82ab7f5f61079edebb47ed8131c8aa5c51d4337c0533b5f007e466cf7b"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-20261021-1828-s478-round2",
+  "record": [
+   "foundation:dev-agent-repair",
+   "evaluations",
+   1
+  ],
+  "sources": [
+   "operator",
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "a7a5f90673af59ae541b38c9fe45daeea32e039c7103ad10410f8d6b7710f5b9",
+   "2864f3c0b67a6625bb7fae1a18c867432839a38bb16d5306a0b9899f10563936",
+   "f5c100a074e514e078f8f027ba1e72ddda3e04ca183744ba52ad3169e1161d98"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-20261021-1828-s478-round2",
+  "record": [
+   "foundation:halftime:catalogue:variety",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator",
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "398e2bd80db436a74b967293e6d5668944b77734c6ac6f67b29393d431066e61",
+   "0a56d3b8f7e57612640f853b38a0c71fbf4a1ac8ec5aac7232c3d8359d612bec",
+   "af2c7abd1d446e144484fda5825a0c5a9e44b89dce2213dbd8053571709a9c3c",
+   "dba8ac927f3b0d50603ebd9ba57919e39e0db669cea040fb7ec7898c94aac128"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 4,
+  "packet": "renewal-20261021-1828-s478-round2",
+  "record": [
+   "foundation:research:decompose",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "2f8627b49b20257708bae529fd3f0ba700fa0317b065ea7828550954e84777e4",
+   "5197a1080218b5e1cdde9ca8daa886892615ed68ad0131b0060c083748e0e420",
+   "95dfe42207706246d230a9e9f7570a23c5ab1959dc60841a70c37fedaa9b101d",
+   "30f4f6f7ea1ba32d46d90159314a202c9799fd49806dff8fbc55a80ed2b4444b"
+  ],
+  "historic": null,
+  "label": "defect",
+  "n_cases": 4,
+  "packet": "renewal-20261021-1828-s478-round2",
+  "record": [
+   "foundation:research:decompose",
+   "evaluations",
+   1
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "4248c78aff0f096c4d869fd594279b77236381cda646222b9f337a12a048e392",
+   "36bf681de41e8f946a3e85fc2ce2c278ff4e66d7d380089db232175c74e0d249",
+   "6dc95fa3cccbd15a23f96090ae2253ccb456a2758bb66a823188b0013f75db54"
+  ],
+  "historic": null,
+  "label": "defect",
+  "n_cases": 3,
+  "packet": "renewal-20261021-1828-s478-round2",
+  "record": [
+   "foundation:research:synthesise",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "281edeec8585929fb4df7d4539b1aa2d2d80afad98ed2c1263c23e5288635a96",
+   "ac58353f7a46921dfc489b9f25da5345a28c556f24c869a54083eb1aaac7df6f",
+   "5ec9fe71d9cedd8404e93d0250afc26b6e90c03fdbba222fbf6917e99930b7af",
+   "f2ae8d1731e994e1a93ea7ce9bc02bf7b11952ea3a52082d1362bd7d563d29db",
+   "e01458f4095a234a620adc9bc793c27035b64c8d10e6ed1be5e967d95079b09a"
+  ],
+  "historic": null,
+  "label": "defect",
+  "n_cases": 5,
+  "packet": "renewal-20261021-1903-s479-candidate",
+  "record": [
+   "foundation:billsnow",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "200a946459187920aa252bdac5f50ce445ccdb7cf50a8a09c3d0f4fbd1122f23",
+   "84930d4d30eb381c1dff0049893041c9f13198f215e00eaf926be9ae4194baf4",
+   "2847ef9786ed2427ee443769fbef5581d4b92c9f946a5deb798648f009a9776f",
+   "da528d7a87e4332c5673644861dbdad1347d3a796e0c495bebd5dcba647de120",
+   "aa093a9f714fcd05c50fcef8fad63fea453bca52a181d48c6de612ca78b16fbb"
+  ],
+  "historic": null,
+  "label": "defect",
+  "n_cases": 5,
+  "packet": "renewal-20261021-1903-s479-candidate",
+  "record": [
+   "foundation:billsnow",
+   "evaluations",
+   1
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "1f421d29f4622f5fbfc34be9e5280a6876cdf158a6d73d767fcbe62d9bae0e7b",
+   "92aaab9e112e21e4257bd8e8e34ff638104e86a267c8be77b49e2dd5fd1ca468",
+   "fbaac7c5aaf59ed9b801fde22eda7ddd7b61ab9b07f79c5f1cac190e624839e2"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-20261021-1903-s479-candidate",
+  "record": [
+   "foundation:intake-answer",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator",
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "80f2f2af3b34088fd2ff391ab4beff5f718558fcfe824a9b3ec23b1ef3f713a2",
+   "a43bd2e75fc60e116873362e7d806178ac17b606835cb7ecc1872db848848868",
+   "0ff84cd35aa08cc30e86bc4d82b65fbcd0d908a8db04f0aa53c694a6bbd53e0b"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-20261021-1903-s479-candidate",
+  "record": [
+   "foundation:intake-answer",
+   "evaluations",
+   1
+  ],
+  "sources": [
+   "operator",
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "b47824129062584f9d97293f68cf4c12f07682a76d87878f51b552a59207bd54",
+   "b7dadc02d889968d6d04be1f1fab0292993411c3a4dc9478213d1386933f081b",
+   "3c6b63569c8d4f4b92c42839ce16ef78ba70dcd1f6763b7653058f3dc56917b0"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-20261021-1903-s479-candidate",
+  "record": [
+   "foundation:intake-answer",
+   "evaluations",
+   3
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "ffc0d1366eaf088e98e7c09a5410937eb72adc182df4e5f4224b8b3671635f31",
+   "7baae606b6919bc90c279683053d16cce35dc59f2965018e92a91ef8875403c0",
+   "ecd51051a1a940c3b3e30c14381e2486cc8caad312607fca25051868fe678e02"
+  ],
+  "historic": null,
+  "label": "defect",
+  "n_cases": 3,
+  "packet": "renewal-20261021-1908-s479-snow-round3",
+  "record": [
+   "foundation:billsnow",
+   "judge_evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "7e1abe6bbae677ed34dd131d2064af6a37ada20a59f1d77908f68efbd8a6d676",
+   "f6579d0a970753a38186ec78b0077cb4dcc743a60164e032603e414eb2153777",
+   "0c4a5a0492506bdd14a3ceceb97ffce44385f1e0dbc0f39a2c3fa0478d92c3aa"
+  ],
+  "historic": null,
+  "label": "defect",
+  "n_cases": 3,
+  "packet": "renewal-20261021-2009-s481-snow-compact",
+  "record": [
+   "foundation:billsnow",
+   "judge_evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "a69a71183cacdbc4c0dec9562746c4fd8bb6a7481ce470878da1f6f53d05dc15",
+   "feb3e00eebe3bcd9872da651228999ab60ec13f32d22c33e19c629cc1d203172",
+   "2c71f495bc013660bfa739faa3b97e4a13195779a0eefc7035644d0af0c8bc5c",
+   "0f353ea138ffd0f4ac55bf553c5ea59618842fb773a28bad16b8dedb096e0306"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 4,
+  "packet": "renewal-20261021-2009-s481-snow-compact",
+  "record": [
+   "foundation:research:decompose",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "a7d6d23cd80369dd81b9a2a0cda7d986290be3c10b6cf35ae4b2cb89d66f4e92",
+   "1fc847c60021c41f3fe5644296eff9e84e17334d0ee2a2ea2943f2b7a9554fcf",
+   "767b8c457f3740248778eadb53d542aea05345669626c634ebea9c6d0c56ab59",
+   "7f1922a4eefa6080ad5e19f7031c0f97ab4f695492b9b5e91fc0faf7de181c54"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 4,
+  "packet": "renewal-20261021-2009-s481-snow-compact",
+  "record": [
+   "foundation:research:decompose",
+   "evaluations",
+   1
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "862d20f8e7f05b1eed26828f9c69b669c49836fa321cb2e7141f2662288e49f1",
+   "f96172fd6052c15e31c43eeab642d8f1ab9c4a3a45d52bc556310c9c9428ec78",
+   "084790fad6b462a8c42bf75ea90235f5c9c20c9ac333b4cafb518b8ff48a6e01"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-20261021-2009-s481-snow-compact",
+  "record": [
+   "foundation:research:synthesise",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator",
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "595995fc7b14ec5ea692e22eeff690c165cf7c8727bd1be6c5f8b55c5eb3a094",
+   "8fdaf93e444aaa1fa1ae2ad31f790d47f2c08aec170b06b157f48ee94e4f3056",
+   "46384c11abe60120751fadcd945ea53910b5f9c97f34f9c004af361462865e4f",
+   "a3188ce1003241364042b2539267f641d9056cec30290019635f0d5d8d474c68",
+   "89a9fbd08f1f1e327f9d146a93c8f21b5c5cd408c198c7fce3a259a5adbc8bfa"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 5,
+  "packet": "renewal-20261021-2216-s482-candidate",
+  "record": [
+   "foundation:billsnow",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "68a3d1a2f39fc8ff5fbfa2e84d2d7934edd6761271f95480a44d5a270fba9886",
+   "f55805ea096f0d629ab310919d3a33f390a9b4c35ce8c0ed8b758f995b6ef6db",
+   "d859fb72d7241bd11e968d3684de34a5a54581efb8523230a50bf7ef4df9ce91",
+   "03c7f169bd7a20b4666013e215d898f5d3018043a75a3399248318df7e00a86b",
+   "94d0499fdf7847096dc1052bd2b77268a79f0aa47914a7cc517654500919ad6a"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 5,
+  "packet": "renewal-20261021-2216-s482-candidate",
+  "record": [
+   "foundation:billsnow",
+   "evaluations",
+   1
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "4a45f57223ed4da142f430646452316f89dd47f3f39df5278a2016a7d30fd0ef",
+   "f89e5e033296440616dc77e08e94ee1db7afbcd3c4c005a16166a278e17c90be",
+   "c72c12a8e87628123b4e1cf9ced4a027f337a939bf7fee6de3c14ed614a30486"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-20261021-2216-s482-candidate",
+  "record": [
+   "foundation:billsnow",
+   "judge_evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "d68bdc2bb56456c603a781c8c41f60feed4b5bcee527bc595f910911ddf643ac",
+   "cbe5dd89f8495d613745ed0d4bb772963c8abcba395aecd1663381091cec3ded",
+   "99fa0fc1a1b78bef9a3c44568a950282d474ed9752789c19fb6ce4f70f056559"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-20261021-2216-s482-candidate",
+  "record": [
+   "foundation:billsnow",
+   "judge_evaluations",
+   1
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "ffa8e14a859ee90b6b5f6dd0065eb74f204ffec97842e0408a5269844062fa4e",
+   "6e5f77fc5908d79c2e27cd021e91a99069b84b287fd48337dbc5fd8127da9764",
+   "517ff4c80235d442b39a34c8094cc365534531e6bb71b08148a119ac8cafdb86",
+   "450d322268d72cd37d4fa60db01e690807a7568acc8d551ef95e8477af121358"
+  ],
+  "historic": null,
+  "label": "defect",
+  "n_cases": 4,
+  "packet": "renewal-20261021-2216-s482-candidate",
+  "record": [
+   "foundation:research:decompose",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "ac8da2589f2c7e0f536443cc6c5cd3a2c720f193ed698b415eb17c3cdf072fdd",
+   "4b991b7f7c2195182e81adf25e398892ea8be32a403b3c5c5ddb4d756057834c",
+   "efdc73e3cb4041db9cc068e92be5829107a3f311c6a50c72656497ae751b5d18",
+   "dc258eea1e3cae73c8218b6bf59045fb5ea20780f95e6700f673fe03fc220e32"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 4,
+  "packet": "renewal-20261021-2216-s482-candidate",
+  "record": [
+   "foundation:research:decompose",
+   "evaluations",
+   1
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "b55b3c319dd715fe206912bfe9d767f5b303ebd273d1298e092c8200694dc52f",
+   "9c80d2e69a1a2cadc650d6a127b5262fc1438e9c97e863a34904b21f2932b80e",
+   "b95c34c3d0e8b5049b49c7b9947c392bf8eff3dbc31a7233f9129048cd26da13"
+  ],
+  "historic": null,
+  "label": "defect",
+  "n_cases": 3,
+  "packet": "renewal-20261022-2107-s486-candidate",
+  "record": [
+   "foundation:alopecia-brief",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "a23c643aea1353329506c6648819b420e554c121470a28b617ffe8ffc4256762",
+   "2219520445db197e19e41998f92f75f998aad376874e45a4c8ef46e3267aa6d3",
+   "38b537040788fb527f05b632da5be257d956b78ed8d804b58709227943e326a6"
+  ],
+  "historic": null,
+  "label": "defect",
+  "n_cases": 3,
+  "packet": "renewal-20261022-2107-s486-candidate",
+  "record": [
+   "foundation:alopecia-brief",
+   "evaluations",
+   1
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "ad624360ff9f6c349031427844fd34efb010ec748641a654e2823399e884e871",
+   "ff9dac0195188c4f0ed605fbbc43e0608126df2e239d6fbac6bde572d93eb68b",
+   "053ca318f57a2b56c4cd24360cde9ed9a795bc4b033e34b593920bee3c6f28f1"
+  ],
+  "historic": null,
+  "label": "defect",
+  "n_cases": 3,
+  "packet": "renewal-20261022-2107-s486-candidate",
+  "record": [
+   "foundation:alopecia-brief",
+   "judge_evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "29541b5fe330086ec81b037098cd53d5e4982f6f0eb2f408adb8caa3c673f081",
+   "9c20f25d770f03becc99835197a699090253e7d1bf24a653d31c1a4997757773",
+   "3ae371699bb84865ccea51a4fc7f412ee38a4dc2844c4acb54eedc50dc7d6b33"
+  ],
+  "historic": null,
+  "label": "defect",
+  "n_cases": 3,
+  "packet": "renewal-20261022-2107-s486-candidate",
+  "record": [
+   "foundation:alopecia-brief",
+   "judge_evaluations",
+   1
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "4d18150c9e2d8e88f29c83590d53aa39f076f8f3d6dfd5c1ef07ddd65c4c6aa6",
+   "00d1931f765250e9e021e7f85bb2ca24143da6c76302b2b4de824ca13fee1524",
+   "3eed47063f1673db2df36c91f8108e32bf3f1def036809a686b048e25671d9e7"
+  ],
+  "historic": null,
+  "label": "defect",
+  "n_cases": 3,
+  "packet": "renewal-20261022-2130-s486-next-candidate",
+  "record": [
+   "foundation:alopecia-brief",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "1d20cfe6abe9f2501d0e7b185f86abf600fac912eaeb3e1bcde2b74cd579ce47",
+   "8e182d32259b3a8fb28e261affb6bc21f70a43986e4ba57b158f55d1337e1bd4",
+   "b58ebe649e1fb9364dfcc8ac1a854e3145e3afb28c921b196c3845ce36acfa43"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-20261022-2130-s486-next-candidate",
+  "record": [
+   "foundation:alopecia-brief",
+   "evaluations",
+   1
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "eaf60b4bbff62ec6c89007501d03cd8b133ed051c18a4c8f4494937d4d663fd4",
+   "d58ce3f3e6824bd74a8f3dc01f4df20552e9d82c7a1741ba09bf5645e5244084",
+   "21edb04ee3760778a7ea7404d153e1736885a9aa40f1deb168434f33511a3b29"
+  ],
+  "historic": null,
+  "label": "defect",
+  "n_cases": 3,
+  "packet": "renewal-20261022-2130-s486-next-candidate",
+  "record": [
+   "foundation:alopecia-brief",
+   "judge_evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "00f7f1793e3370782486c3e02a4bc4f23326d250dfe4a66c5b9fb0e5df7e6c4b",
+   "ca9da44cd9bc9276ca467ec4fded6be443b4bb20dd4edfb3e56050b02019a3c7",
+   "a6672108be71412cd3ffc16516bb7a27d321c887fc63b38b223429855baa4fb5"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-20261022-2130-s486-next-candidate",
+  "record": [
+   "foundation:alopecia-brief",
+   "judge_evaluations",
+   1
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "36473d68d672646a77000578fdf1039c537821db078470cea100c252fc73c4a8",
+   "6dcac249069dd7ccded8745058bf244b55a1eec37f87806258a981db715ebb8f",
+   "8fa5bb1e9cf74f8f75f628f86242b07499befdc634f0e1c200241d05227dc84d",
+   "7b8bf26616f9643577cf6629b2cccf7a31de2582c54acd2cc2cfb4ec86e4d137"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 4,
+  "packet": "renewal-20261022-2130-s486-next-candidate",
+  "record": [
+   "foundation:research:decompose",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "59a79cc7ade36e353d9cbafee3203082fd16da453be316e8e7dd26fb32d98fc7",
+   "ac1a7ec7ef30aedfcf72131b779496716354529eda7f4adcbaabb215da15f424",
+   "c0a594dcb06a09b636cf534a0bd8a7c2d27e47ba0311ba8bc40de24df81436aa",
+   "aea3cf587131bc45f44b06027d832dc4761bcee64954fa651a1e565733ba35ec"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 4,
+  "packet": "renewal-20261022-2130-s486-next-candidate",
+  "record": [
+   "foundation:research:decompose",
+   "evaluations",
+   1
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "54443c2fa8cb352654804cec615e79419e6d05130f60a36a9650d4e8fa8cc09c",
+   "b11318607966b491dc18222944110e71b7c20657eb5fc764bb27f2857a801f46",
+   "5545d4a4c42f46d2209367a6c46efd8c64966f3ac7e382da2c56cc46ec204f1b"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-20261022-2148-s486-medical-effort",
+  "record": [
+   "foundation:alopecia-brief",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "1d20cfe6abe9f2501d0e7b185f86abf600fac912eaeb3e1bcde2b74cd579ce47",
+   "8e182d32259b3a8fb28e261affb6bc21f70a43986e4ba57b158f55d1337e1bd4",
+   "b58ebe649e1fb9364dfcc8ac1a854e3145e3afb28c921b196c3845ce36acfa43"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-20261022-2148-s486-medical-effort",
+  "record": [
+   "foundation:alopecia-brief",
+   "evaluations",
+   1
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "1f53df601ec85204badb5d2b7e7385ffc2eda3d5b602740262a0e807cda338a2",
+   "a122c3a4fbbabe8bcc770fcfe9fa0af8fb320ed59438c39a06a6927b3da5a3ed",
+   "bf3eda5ffa0874dba5b667874b67f112353a7b948f76a70aad1a5457c643b419"
+  ],
+  "historic": null,
+  "label": "defect",
+  "n_cases": 3,
+  "packet": "renewal-20261022-2148-s486-medical-effort",
+  "record": [
+   "foundation:alopecia-brief",
+   "judge_evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "00f7f1793e3370782486c3e02a4bc4f23326d250dfe4a66c5b9fb0e5df7e6c4b",
+   "ca9da44cd9bc9276ca467ec4fded6be443b4bb20dd4edfb3e56050b02019a3c7",
+   "a6672108be71412cd3ffc16516bb7a27d321c887fc63b38b223429855baa4fb5"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-20261022-2148-s486-medical-effort",
+  "record": [
+   "foundation:alopecia-brief",
+   "judge_evaluations",
+   1
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "9d6a8cf7f61409f77575c8ec1e844b1f1f0af423e8b047e8ce7151b66a31fcec",
+   "e6182aac4c54cb8a7861d75065f798f1d72f84787186e4de6f533f64b5bb1a9b",
+   "49b820a11f075681244647b77583a9f8086822714b86672a036eec0683bf4930",
+   "622aa9b65742936438e2a4e7a9c79ea220d5b4b60985b1606779923b6983ae0d",
+   "c750123e5f854c24ce2688ec6a00c1e5376d995016757d9f519b40bef132b5a3"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 1,
+    "pass": 9
+   }
+  },
+  "label": "clear",
+  "n_cases": 5,
+  "packet": "renewal-20261026-0440-cumulus",
+  "record": [
+   "foundation:billsnow",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator",
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "a8537e65be8c0cfd366fc3a0d23f0d1b43f6bb19873c2ca7d868ce40b2fd5b28",
+   "7a644b3f75dfd0d488819aa5ef6981d43c30735c298fc80a8debf1685696abdb",
+   "a008425b48ccc59b8147182ca3773e8ab2ab2f60ee7505c7c529606da3a7af8e",
+   "7ea107f4f9584416790bb97d7c02b4953efe94f42d76065b2a6446cad266b588",
+   "b58dc3b9d9f42f205da00d166b5b9a74e7a557dac5d7efa43b40d79d08eb786d"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 1,
+    "pass": 9
+   }
+  },
+  "label": "clear",
+  "n_cases": 5,
+  "packet": "renewal-20261026-0440-cumulus",
+  "record": [
+   "foundation:billsnow",
+   "evaluations",
+   1
+  ],
+  "sources": [
+   "operator",
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "3101ee7c6d65d59ad8eb2d88e3ceb9c9bc50f32aa4d700fa29f4aacd940c3a57",
+   "66c6c2f48e843441ec57f9385dda7163419a4ed9453092d7c623a2a68ba50e00",
+   "38d124b9a8e79747f63e154543cde482587844b25582ada64111094c9597cab4"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 1,
+    "pass": 5
+   }
+  },
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-20261026-0440-cumulus",
+  "record": [
+   "foundation:business-idea-critique",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator",
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "91301747051310ad9b5d82d0277482f9755a15d8bd26e945bf42143da3ae67f1",
+   "86ce74588ef313dec705f417b061aed502a746f77226d482f2d5f5aea043ae1f",
+   "53f0b4847c060b61df896c2fe48a8a482bdd55e94f6169108f15930e80e73577"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 2,
+    "pass": 4
+   }
+  },
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-20261026-0440-cumulus",
+  "record": [
+   "foundation:business-idea-estimate",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator",
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "9473924f7d0a4fc990d6284d95a15bc2da2b08a7104a830fc86668f57e09eefc",
+   "61a0cc720fa6bf42d432c9eb7e861a925d9eda707dcac042054238fa3a376f9b",
+   "b1e27f6107d8416fb190d65508af6f37b366aa35276c068306c84ae66b44ac68",
+   "b1d1929fb2bc9fb95768b4686c2f8c0eb848c318dd86df6c3fe0ba1e3d540e79",
+   "453fa76905bc9c4ce49a8833196a257bb33233904a9fa6eab9d9a64211e3bf4f",
+   "0d582742cf9738f8aae4ed7ccfc5757aa1d5cac50ba0990762029eb7d9827de9",
+   "3bc440b0a62c92943a6af7b68b58baf5fc330e89137f9d22a88268c3738678a3"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 6,
+    "pass": 8
+   }
+  },
+  "label": "defect",
+  "n_cases": 7,
+  "packet": "renewal-20261026-0440-cumulus",
+  "record": [
+   "foundation:business-idea-ideate",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "79ad0bf34365531bd09c22a769c34f3fb5821f0595c1ac893b6a5e3705ed35a9",
+   "88389d8d9cc55a5a178d9d7dd7d85b776edeb02fa044f8655b1123b3b771d8c9",
+   "f62b5d52f4cf2e64fad7ac19ab83e91538d9ff4380055df2c0912a8ddadf7b7c",
+   "27271cbdd505c39f12ecf6186fb58ad465adc2ed8f90b9c89444c2cf5d30b9f5",
+   "32860b451fdc807918b1be06f2c6c65f8233315b95e6f1273d3f9fd4d818ea91"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 2,
+    "pass": 8
+   }
+  },
+  "label": "defect",
+  "n_cases": 5,
+  "packet": "renewal-20261026-0440-cumulus",
+  "record": [
+   "foundation:stratus:monthly",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "d3346f2fe644ad5a880e84f3a8de173dc09f993880af21943509df3fb1b9fa96",
+   "be3f4a79dc7906c8f05760cd575332e9b45b773292f8b348184c70f7ceea09c5",
+   "72d23c7a93335ff5a2b04a0d27a21d078b20669c6e324d88ca9e2bd85707f5fe"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 1,
+    "pass": 5
+   }
+  },
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-20261030-0440-cumulus",
+  "record": [
+   "foundation:alopecia-brief",
+   "evaluations",
+   1
+  ],
+  "sources": [
+   "operator",
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "cdca5de3a20905da9f99093a4f30c2c299ea4336c541abeaba2047ce560902a8",
+   "a9d17ec6d8f502abe82a7eac22a2bb9c9b7fcc1b1fb45b254d5612271d53b1b9",
+   "dd53c5db3b196f19c1057f75c435fea122ba5bd3a5d0ea8d34c58bd255315398"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 3,
+    "pass": 3
+   }
+  },
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-20261030-0440-cumulus",
+  "record": [
+   "foundation:alopecia-brief",
+   "judge_evaluations",
+   1
+  ],
+  "sources": [
+   "operator",
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "efffa8234b5fcac19e95bc0f081e649ddf2efc09ed7ec95ab1c34faa33ed2865",
+   "7f68d60450471de72d59aea81c44e26bd90d8577d8312ef61be8a7c15e7e99e7",
+   "a80eae6e37adf0d12547297e2f2857b89789033ccb21bb1a9ab943d6a73b0a76"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 1,
+    "pass": 5
+   }
+  },
+  "label": "defect",
+  "n_cases": 3,
+  "packet": "renewal-20261030-0440-cumulus",
+  "record": [
+   "foundation:business-idea-estimate",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "21cf4a8ffcc9298d3baf4f71c91ef79a69224cf3c113af88dc7dac88e935ed55",
+   "bc90abe04fc8c3b4926b70390cf36acf6ed3315c94817364d5f639b12eb02f2e",
+   "2152cbbdcee563973020d864787d1963e16ae377c4f26c7751532e842934867a"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 1,
+    "pass": 5
+   }
+  },
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-20261030-0440-cumulus",
+  "record": [
+   "foundation:business-idea-gate",
+   "evaluations",
+   1
+  ],
+  "sources": [
+   "operator",
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "8aa998c41afae1873622ca2f289997246b24c1e9e07728221791f7c8bb5feff4",
+   "05172c280905a8e1c3e08ed7814c6e77d963ede8fa1538f3cf909ccb36ed8ceb",
+   "5db95892401744be39a54ac26b765c099b66fa3fe013488f1ece72e3a2c963d7"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 1,
+    "pass": 5
+   }
+  },
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-20261030-0440-cumulus",
+  "record": [
+   "foundation:dev-agent-repair",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator",
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "6645bdecb60f6fb51f1f1566cfada195105d0571dd74772c4ab870d1c159d1bb",
+   "752a588a19297639c3b5588521438a24d0cc747bec144dbe1f8b13ad1d42040f",
+   "ac9028a98c0102979963830048bf41ee9b5bf085100bd6b0547aa683fe370400"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 2,
+    "pass": 4
+   }
+  },
+  "label": "defect",
+  "n_cases": 3,
+  "packet": "renewal-20261030-0440-cumulus",
+  "record": [
+   "foundation:research:synthesise",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "03b317e50e07b584b1f57af32153e3ddf9c4fde0d4ca38f26bbd2fa6c50aaf3a",
+   "42c175afd8b9a1832a7a48c6ff9fe36aaf001ec60c8250b6aec8e27938be9e82",
+   "a162f8033e0fb13a6fe931478e4905b06734f1d05ce4a07f9f362a34927ebc00"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 1,
+    "pass": 5
+   }
+  },
+  "label": "defect",
+  "n_cases": 3,
+  "packet": "renewal-20261101-0440-cumulus",
+  "record": [
+   "foundation:research:synthesise",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "302f9d1277c3600e7f1ef217db43c784afea82f303744444f32f01fbe374acad",
+   "b8bcb662eb7bb7d5fd9a488c73ecd063d1009f7bdb1de2df8a7ac5b718564d3a",
+   "5a8ead064e45a09825b024ebe71f848cd88371c932ad0b073129ec2a066c02ed"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-20261101-1304-s544-candidate",
+  "record": [
+   "foundation:halftime:catalogue:program",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "1201126179e42ee3313aa37846a6c29628bacb8128d3fb7dad0f35ca909299dc",
+   "291e2f8ada322035c940309f450fc99099bad854e77acc798696b2b51ede7079",
+   "bf0adb7e818590970aef6aee189e995b78005c33523ee07ec1bb2a5751885e0d"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-20261101-1304-s544-candidate",
+  "record": [
+   "foundation:halftime:catalogue:program",
+   "evaluations",
+   1
+  ],
+  "sources": [
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "534dd2d47148cb6383be1e3e5d09c577bbf737732199843f42a47ba1431205b0",
+   "167bbbae780e45d5ef9bec256aec39e42a402b7e62e130c28b897c0dab36ab4d",
+   "e36b6082d2508edd8d82a1bb9991dd07a2519f5ae24a5d995d9a212f0ee2f255"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-20261101-1304-s544-candidate",
+  "record": [
+   "foundation:research:synthesise",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "2cbb907268774c69fd0d4d9810243e265671f6e49e6769a06648f46faea98bb4",
+   "f1453b0a82841a1f7e6b49a3d85f1f749dbb9f445f962ade19de153350c09ca3",
+   "a593226b890dc3cc91e435d656a861c3690647fc87d07647f3fe5ee91373da52",
+   "28d29dbb2ee92716f9f51f69459faffe78bdbe7d316a8bafa2dc1003b05def28"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 1,
+    "pass": 7
+   }
+  },
+  "label": "clear",
+  "n_cases": 4,
+  "packet": "renewal-20261102-0440-cumulus",
+  "record": [
+   "foundation:business-idea-feed-discovery",
+   "evaluations",
+   1
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "ac5325699ceb17e729daba2add4de5046ff117ef2bf000cff76ea38e19ff7d49",
+   "d2d205cbaa65b7428f4393dcee4c6d36c4c91be006753fcb823cb06eefade833",
+   "ad1f993a514e7a4eac6dfb9915576146ac306bd9cb836ca371d18af15aaa616a"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 1,
+    "pass": 5
+   }
+  },
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-20261102-0440-cumulus",
+  "record": [
+   "foundation:entity-kb-deep-research",
+   "evaluations",
+   1
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "04e7e789dbfb45f9853048dbf191bbb4af06364c6e70f5990e1fb3314889efd6",
+   "19d481feda9866a947724955fc195b07699a02a48a40ae63a3d1ae7178f173f9",
+   "5358d8a26441e578b019b1851b914e65caed764b694de8b45d9dd731e69f516a",
+   "d2af511177c56b5e5824e4eb4527cc6128bf8a39cabcd9246fdc1102b89c3e42"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 1,
+    "pass": 7
+   }
+  },
+  "label": "clear",
+  "n_cases": 4,
+  "packet": "renewal-20261102-0440-cumulus",
+  "record": [
+   "foundation:pedagogy-topic",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "2cbb907268774c69fd0d4d9810243e265671f6e49e6769a06648f46faea98bb4",
+   "f1453b0a82841a1f7e6b49a3d85f1f749dbb9f445f962ade19de153350c09ca3",
+   "a593226b890dc3cc91e435d656a861c3690647fc87d07647f3fe5ee91373da52",
+   "28d29dbb2ee92716f9f51f69459faffe78bdbe7d316a8bafa2dc1003b05def28"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 1,
+    "pass": 7
+   }
+  },
+  "label": "clear",
+  "n_cases": 4,
+  "packet": "renewal-20261102-0440-cumulus-s552-scope",
+  "record": [
+   "foundation:business-idea-feed-discovery",
+   "evaluations",
+   1
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "ac5325699ceb17e729daba2add4de5046ff117ef2bf000cff76ea38e19ff7d49",
+   "d2d205cbaa65b7428f4393dcee4c6d36c4c91be006753fcb823cb06eefade833",
+   "ad1f993a514e7a4eac6dfb9915576146ac306bd9cb836ca371d18af15aaa616a"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 1,
+    "pass": 5
+   }
+  },
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-20261102-0440-cumulus-s552-scope",
+  "record": [
+   "foundation:entity-kb-deep-research",
+   "evaluations",
+   1
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "04e7e789dbfb45f9853048dbf191bbb4af06364c6e70f5990e1fb3314889efd6",
+   "19d481feda9866a947724955fc195b07699a02a48a40ae63a3d1ae7178f173f9",
+   "5358d8a26441e578b019b1851b914e65caed764b694de8b45d9dd731e69f516a",
+   "d2af511177c56b5e5824e4eb4527cc6128bf8a39cabcd9246fdc1102b89c3e42"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 1,
+    "pass": 7
+   }
+  },
+  "label": "clear",
+  "n_cases": 4,
+  "packet": "renewal-20261102-0440-cumulus-s552-scope",
+  "record": [
+   "foundation:pedagogy-topic",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "8213948de77a4ad6cfde3178cce2cf9871b039079ce0c46dd6d41100ef7c04b5",
+   "b0b39cdec4be35192b8bfc682827b97f985b9806ffedec740e7b6887f1e31193",
+   "319b4b53341f04381f1aa8c41bcc2afa71e164f4bdcbd9d35f7ece916ee6c82c",
+   "efde071e8718ffb2f0b8ff4a931d7bbaa449ee22bb49e437c9de2f31ebb69551"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 2,
+    "pass": 6
+   }
+  },
+  "label": "defect",
+  "n_cases": 4,
+  "packet": "renewal-20261103-0440-cumulus-s561-research-rejected",
+  "record": [
+   "foundation:research:decompose",
+   "evaluations",
+   1
+  ],
+  "sources": [
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "8607e820664d93a18baaae9bd4f144084c5cf8891545df3aec26d8ecffa088d3",
+   "ce8ca126efa20d36d1f6b9b55c1632393deff484078b5b231aeee7512b0e7b69",
+   "6e12047eb7123d24f3180488af9c0a216b9fcbde1e4d6e70ad66722f1be9f2f3"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 2,
+    "pass": 4
+   }
+  },
+  "label": "defect",
+  "n_cases": 3,
+  "packet": "renewal-20261107-0440-cumulus",
+  "record": [
+   "foundation:research:synthesise",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "33b09705333f9fd63b072c4abfa2904d974dc00dd77eecc486b8e4f5ca8dfa5b",
+   "942048505c9668c140210523f452cd551a7df9e3d53e8bc4c3b3eb9e6a802c71",
+   "8bcf8ea346029c0899f50cb20488a64d136c0d6b770075e58bc07ac11ce5dbeb"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-20261107-1545-s579final-candidate",
+  "record": [
+   "foundation:research:synthesise",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "f4ea5f23bf0e4e1f5665429eefbe82256c01bf842e398ec34d46aacda4cd534c",
+   "168a3081702b15ed02cb16454d079e55efacb6bdfa4b4561a2e37390fa56b0ef",
+   "4047bf2c46384aa727b5a09281121b38358f1fd637a6b4169c10fb462ed6d086"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 2,
+    "pass": 4
+   }
+  },
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-20261109-0440-cumulus",
+  "record": [
+   "foundation:business-idea-critique",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator",
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "685601182262df02e754e13a692df6c48bcb1a3fa4d90d48d0f91a85d2dcb40f",
+   "be76fda71566eb2199abe293874d816a799ba2c62a6ea9c43c546185cfbbbb32",
+   "3a380d955c5e6710208711b82cadb8e2b28ca005736247120516fc3eb299b1b9",
+   "f5c5341d2a922b1cf08859cf43a0c38f34c62d220d9d4314c33c752d446ec1a9",
+   "561a6d6f1c6425997e133dafef9a2236d917b18259c10759fd22fc1bc4515c54",
+   "68deb49a885d0b7794d69c75ff55f8074c61ec859b435e8d6dc14ecf36fb5e41",
+   "440646b7d5da0fb990b3cff1944adc7172f15d83054ac210d7b0fbefe4a47e7f",
+   "5b1665bcef975a5006cc264a0b87954525b501457044be34523f8d638f6c5112",
+   "82d899d46384d0c1fec4c9b669500b3af1fe313d2c0e5290198ce59b03cf97c2"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 2,
+    "pass": 16
+   }
+  },
+  "label": "clear",
+  "n_cases": 9,
+  "packet": "renewal-20261111-1123-cumulus",
+  "record": [
+   "foundation:billsnow",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator",
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "f0d8c2acd11a3610519997f0a1b4b30ea25550dde179eeae92e16714e43c4b6c",
+   "88538f90f2a2a2ad7c8f409db39c2126e10dd4f32ef2e06f08506ae35a5585a3",
+   "d6371c81802bdccb413862015e348f5c55270045cde8b7e004eac25ced824d54",
+   "df1d4990a871ab49e5d386cad2af9dcf834089ed9ed21e8ae884518f475a18c0",
+   "534d32a166dd68703c1be15fcab5f1b73d1554c72088349a9c0fc190388590ca",
+   "d666bb5d37f003586aaa45b09dfba2ea7923df26ce0e114959c38132aaaa30d3",
+   "825333162a859906ad2007192407964b32fcce2480cc4b6c1d5f654ef777b089",
+   "42f94e5c82d85a5b89ad6c7487084bdcae6acf1a99912aa2dc994f1e4eb7ca47",
+   "80f02479d61ee21d562d6cfd2dd325ec543739a3e4f057d8d7b597c2eba3da4e"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 2,
+    "pass": 16
+   }
+  },
+  "label": "clear",
+  "n_cases": 9,
+  "packet": "renewal-20261111-1123-cumulus",
+  "record": [
+   "foundation:billsnow",
+   "evaluations",
+   1
+  ],
+  "sources": [
+   "operator",
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "71e36891035d277eb356c7e8a8f0a2085bc17a96e10c70ef85281dd3d6501138",
+   "28d2fbd6142a9b70252607b3bc0064842450bfd8ee2ed67cd37a4628b527aa76",
+   "84f00f092f7497a777303044fb4e35af701a8e39ffeb7e1c9d0607d7c0ce5c5d",
+   "cc8c4126321665de69bfd79d49a42b0cb5a9676aef3b782ad0c164e9002fe938"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 3,
+    "pass": 5
+   }
+  },
+  "label": "clear",
+  "n_cases": 4,
+  "packet": "renewal-20261111-1123-cumulus",
+  "record": [
+   "foundation:business-idea-feed-discovery",
+   "evaluations",
+   1
+  ],
+  "sources": [
+   "operator",
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "ebba01c329cf4314b38279d89f8cdc6cbf776e04ad95b6645da619be9348003c",
+   "f383512c4d7b2b36d5e827d31add51aec03c22e55cf8db0ab4a146693bf67eb6",
+   "f807e0f951b6150142a1868ac30ed9995d8270b213480d3478072b6cf5513545",
+   "62ccaa8c85c053f33ba01d5299f8fbee41ebac6979f7c860820d28e5f92cdcf0",
+   "045160b7d14c144ae899d33c91ab9de2cf230d9a05bec2058ce214e0dc92fd34"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "pass": 10
+   }
+  },
+  "label": "clear",
+  "n_cases": 5,
+  "packet": "renewal-20261113-0440-cumulus",
+  "record": [
+   "foundation:billsnow",
+   "judge_evaluations",
+   1
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "4d0c501e918a3a0b7c33c20d4a8617d30ceff0edd1ca6d8bc36418c5458b2a2f",
+   "30e16fa64d670df203ce8b58741976ca707ceebb136f48410b037eaba7843ddd",
+   "8a2c710f0036c55fdb16233c2b4d0c08dc220e09515fa332f7eb87bcfe3cbee3"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 1,
+    "pass": 5
+   }
+  },
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-20261113-0440-cumulus",
+  "record": [
+   "foundation:business-idea-estimate",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator",
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "6af75e4b6a105ada938cda92f6024de01b260123d123d772db28a3ee829e1a35",
+   "6d38972b1aded08b0c7bcd535c32be34307afdb81a3d5ee755ed9a8544971f40",
+   "110f5560f04e24dac1f7bf16880efff8a75b6747d1ac3a3d160ade70dd1b4054"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 2,
+    "pass": 4
+   }
+  },
+  "label": "defect",
+  "n_cases": 3,
+  "packet": "renewal-20261113-0440-cumulus",
+  "record": [
+   "foundation:research:synthesise",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "a95e9e7c94d7c264d7ad22f6eed3ad829f4a9ebe8805076e289300aab5724a34",
+   "6bc799a0699a860f689dfd587e4932256aa74e93e191654b5bf5b80a960465b3",
+   "5db53f40273e6281491ad5aa94bab1abccd8b95550a0e8904a61ad0b48f849e5"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 1,
+    "pass": 5
+   }
+  },
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-20261124-0441-cumulus",
+  "record": [
+   "foundation:alopecia-brief",
+   "judge_evaluations",
+   0
+  ],
+  "sources": [
+   "operator",
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "9208dbf98dc8e1c7bff0929892885320a5b8015248a4e576ae01b7766621af8e",
+   "0ec9c94d53920b84b114d4ca9a68dd437283381a25d92cba7efab4eefb27707e",
+   "b4125f0e805a4304ce31927843333004c0914ff4f138ce360576b5495b4a4a13",
+   "5f82cf51e9c0c05f946fd409faebc569f7a5a10427a6c32d016569e31719bbbb"
+  ],
+  "historic": null,
+  "label": "defect",
+  "n_cases": 4,
+  "packet": "renewal-20261125-0440-cumulus-s685-decompose-rejected",
+  "record": [
+   "foundation:research:decompose",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "212392a2dbc8d3b3af38c889353e4f58e40e69c315635cc9dc12d5921c2ff057",
+   "5bad0e50c0073112f1e323dd9430207453ef86c59612aa4b3f8d8a74cbc0f664",
+   "b4d5f90794f6264cd89bce6509d14d7ae7b6dd49938842cb9c6fbd2ef2a82dca"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-20261126-0440-cumulus-s687-devreview-cleared",
+  "record": [
+   "foundation:dev-agent-review",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "3982b9db9cbc10e77e256cc3884098f6462d438020b694f332139f100b75e87c",
+   "d15d7ff38a968a66f2e2154a901102e4ace81329c5127fb466edf845ff3e40cf",
+   "30c4367b6251b4b6abf8da08a32671107f48a19dc64f408f3686c63730dbb448"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-20261126-0440-cumulus-s687-devreview-cleared",
+  "record": [
+   "foundation:dev-agent-review",
+   "evaluations",
+   1
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "fb7512761e11ef630dff8cb39095e6015850673d0dca458183ba159f85ee496c",
+   "409e09af73e75853475776c2803a1755b09d32d70a723c5c7a7b204f21dfac63",
+   "b2a7809289f53dedaf790a42d5b07bd68f61b8d188a661ff4a05125d4b5396e0",
+   "a18e9a55fad58062b6effc042a067ed0451a9019073bda2f311cb727b68f5619",
+   "20e8d506d1bfa009bfd84c1f0c4d27dd282afa6580270f6d80856c8a1a73fcd5",
+   "2ba7c997677fa91917511235cd18c7e257edd4ea65189d9918a12b634d0330b7",
+   "cc81b8c099c0db4be7266f0d798896696dfcaf70ee2f25bc17ea4ab1a3502356",
+   "ef7e6459805a25872be5b37891869f3b232223f4df0995f9a48eb3b16ce66997",
+   "d000b64a46ecb4933dd1e11e5ecf296310c9f258ebc60fe1254c627dd8cab912"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 3,
+    "pass": 15
+   }
+  },
+  "label": "clear",
+  "n_cases": 9,
+  "packet": "renewal-20261202-0441-cumulus",
+  "record": [
+   "foundation:billsnow",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator",
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "9a8b9f891ef97b9419024c1e64229afdbdb48b84c7d50d88099e237753e83c36",
+   "74eec41709937671702bb45b24a3df2f373b6bd308ada7c6bf70da829a490e4b",
+   "da0f2ed49d3edb54fc1bb64e5bdc0bd9d548b4398d8704f27e6577d5a41e48d8",
+   "f0e9237396ec97f1b2d96e2bb89b0ceb9e3f2bd5b2a9e24495f43d9baa308e5b",
+   "fedbb490dac1d335c13a117495121d63d048bf9367ac8ed966cd70874bc7511d",
+   "32e79c2cb1205f34b1dc7a0acb2e72ec2eac954ffdcedf2c768e1dcf5575f560",
+   "1d282921482b4c4668a7a8c5a64516dd8e5df63a5e4e721e08f289bfda179364",
+   "91312e91a3c1ad1f226ea22d372bac37bbf30d486c60f839d9a558df50ceb127",
+   "69bff7e23034132e880189f9e5436dd051350a7927f0bb9dd47b7637d03cb50c"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 2,
+    "pass": 16
+   }
+  },
+  "label": "clear",
+  "n_cases": 9,
+  "packet": "renewal-20261202-0441-cumulus",
+  "record": [
+   "foundation:billsnow",
+   "evaluations",
+   1
+  ],
+  "sources": [
+   "operator",
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "01eae48c478277ad4fc8321d3acd8e2c901bf0c9950ae5bf0638a41df52fba40",
+   "7851adc3542453d94cb9783cd79cda51a3073376a1ffecd492a67f4928f23a10",
+   "36ff6949d92e9abcbe2749a68344049b45c969ed142bce7bfb85d1eeecee7e42",
+   "06459c2488a4ea036f3bea8250d06ff74d56dd7cdd2cf12ed5cbb06ffc1266eb",
+   "4e3185a9767d8b84c1ca3233e59dc2f88201c1a05289362bf2fc16d87130b795"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 1,
+    "pass": 9
+   }
+  },
+  "label": "clear",
+  "n_cases": 5,
+  "packet": "renewal-20261202-0441-cumulus",
+  "record": [
+   "foundation:billsnow",
+   "judge_evaluations",
+   0
+  ],
+  "sources": [
+   "operator",
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "7425786180b722756638788daae28a6fe391519e2a5eb25198a165048eae4e36",
+   "43fc69bbac88ad94654cd1eac1339d863edb8d4b4ff7e0d1ed7da452d69fd2e5",
+   "64ff8822c0511227f869e071b19dab276e1c7da6aa2b487f2b80ab77fd034c3c",
+   "c7357cc3ab1340baa758b5234f35de82d8f2aaaa5a49f3c59f4f7106e7c29975"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 4,
+  "packet": "renewal-20261205-s714-research-candidate3",
+  "record": [
+   "foundation:research:decompose",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "c19c5bdeb82e6158d0132991d7c21e93ecd350e1b700784e66b9b1634a44f705",
+   "2ec2f20a1517bcdb78dbdd1b7d0b255f7cab1c8212eb60f953c49e520e07f5ed",
+   "f942280397453d91180d967851e6d7665ac6b98ed9d3e20825d341b53a2a1751"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-20261205-s714-research-candidate3",
+  "record": [
+   "foundation:research:synthesise",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "ba5b73fb5b56738658f5e3d241969d47a06af4f8e1d5b1db21949f20d040768c",
+   "ae7c89fb9d9f8bce1f5d50329f04c0eb111fa7eeeaa6c4a5e9a565638342ee14",
+   "511e83f52812fca2ac839cbc9481150f2700e9220413a52374923faf3479f6c5",
+   "b2ceab3fc2fcff37fe1d68956581b75dc3be185bd8af6d6c92abcdcc442bf00a"
+  ],
+  "historic": null,
+  "label": "defect",
+  "n_cases": 4,
+  "packet": "renewal-20261205-s714-research-review",
+  "record": [
+   "foundation:research:decompose",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "c804284e0d337bed98adbaa4226e5b5541f8d12470b0fa53fc46bfae8eb923e0",
+   "7e4f5b3449cb57d8e732ced65fda7835c36a561e1923bcf5a6c087151c5ca2f6",
+   "2bb48209a4d45bda5d2ed5623fa416c430a8914846669224c1122d1ee4870bb2"
+  ],
+  "historic": null,
+  "label": "defect",
+  "n_cases": 3,
+  "packet": "renewal-20261205-s714-research-review",
+  "record": [
+   "foundation:research:synthesise",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "2937755ff2920ede0f712994a4794da2828603a486f7d5e180ec280c264f9fee",
+   "58f0915ea6a5d5070e2540e388000b012ae3377a5588ee1078de688ce44bdbcd",
+   "f348799708015377784e82adeb2947113704fb350202fc396a2a81046bef5b32"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 1,
+    "pass": 5
+   }
+  },
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-20261208-0441-cumulus",
+  "record": [
+   "foundation:dev-agent-review",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "95e7a00133e2b8a75cf96b2112213be19fa23e7aaae67f58697ff2be8743f3c3",
+   "6217ef18daec84f26b0161bfb02a575386b440057a4761175bba1dcf633f569b",
+   "8c2f6faee118731f2591de0305afc4c0e99fa248829f2ca49f2417c06c5ea41f"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 1,
+    "pass": 5
+   }
+  },
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-20261208-0441-cumulus",
+  "record": [
+   "foundation:entity-kb-deep-research",
+   "evaluations",
+   1
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "c2eb716e27617db0d81a4112318d5ac5afb3f9fc4901ac91a55c0567f6721e5b",
+   "7b55a47a3c6f15ccd52bccae174373dd1dc23251ddd83542ab6409dd3006b1a3",
+   "ad9b5dfb0ba9b5493b91b9bfb060e787fc2c4d122d31cb93640fdad1c3415156"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 1,
+    "pass": 5
+   }
+  },
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-20261208-0441-cumulus",
+  "record": [
+   "foundation:halftime:catalogue:for_hire_music",
+   "evaluations",
+   1
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "75dae5d7001a8ca80b305b39a6906b8da2da302b56aea0cc5ecf777aef279a7d",
+   "c11492feb171cc8bb5af99ddc558edb7afaf1ca1c546afb3decacdf3c988b4d1",
+   "34620ab7e921a51660b03543885eb1b04fb4724e60ef274f3f81dce7c0287050",
+   "604fe6ae68dff5fec69b97cafe27de0d17072b92e4ca655d68f808cde355f06a",
+   "77934f00818a64d755601f4968220a5510b0ec65e99b70da16f9b08a5af6e6c1",
+   "59db80640189eb3db6d6106bcaa7e273144970f27f7b4a4b07f164e0121a3e3e",
+   "02a9daffc51ea1f3d33b9f2bac7525746955ba05a6368e5fb45fe38e2f9cb480",
+   "c07f0028045813bb771770ed0f0780eee2228dbb006d66a454ad59dd7ac0af42",
+   "08fca46a7f219decb78de3dbc6574eb58add08825169df1043ea160b55271b0a"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 3,
+    "pass": 15
+   }
+  },
+  "label": "clear",
+  "n_cases": 9,
+  "packet": "renewal-20261209-0440-cumulus",
+  "record": [
+   "foundation:billsnow",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator",
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "9b5063830e5c6184529cece6f59c3ccdd020cfcfc4f2654eb5c5598ec355f831",
+   "916f4be7b8b68bf10488bb9416a561294d9035404fa784d8796ab6476cec1bee",
+   "dcb0d4c71b4c7123cbf3b80c2dfc162e5e2eb5ca970ceda3a95c96082dcfb819",
+   "c4953bdbe7caad321c010764f3127c7768e004b639b0786abe5015d38615d490",
+   "39f207b7043d987c30d2d4e7a5b066f28e6cdbec7f50b710fc94e5ce18c54561",
+   "2c1d317e024e8c5fa986d38013b35378ce6c3e911a80468b3c5bb0fae043c0b0",
+   "779ef7da4a27ce7ff576d8f2d834ce937259481873c3379949d11b2ff16dc958",
+   "f2850b41b011c32d5951d5f978e2bcb7f56774e594a96bab9a7cbc5bcd8c41f0",
+   "f6f343005c303d3513529cb55cc41815a4f50663730210839afbbc6b562a9f96"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 3,
+    "pass": 15
+   }
+  },
+  "label": "clear",
+  "n_cases": 9,
+  "packet": "renewal-20261209-0440-cumulus",
+  "record": [
+   "foundation:billsnow",
+   "evaluations",
+   1
+  ],
+  "sources": [
+   "operator",
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "56881533e81c8378d69686078fac26c0f1fa69cd8ce20f60921f7ce3fbb1ebee",
+   "a76ee43208d43a5dc52a8762b75760ef2ce40d83c0c748b8c157769b6708e11c",
+   "8d0cc1042ec1d55d9dc2270162a01c83f1a154690e565e4f0781b3cbf2df3413",
+   "1182fb32cea1909f1d34aadaab89b6340d741c7e9b0774a64af071a0ff43e118",
+   "a0c7bdedd5f3401080603b6c1753b6b4d2138f0c4605db9d4e9e4ec60e0542a9",
+   "e951d3d256c856332fd3b9e2919ab082a2c9a6c5dc98ace3239756ac4ec4b8d8"
+  ],
+  "historic": {
+   "rechecks": [
+    "pass",
+    "fail"
+   ],
+   "votes": {
+    "fail": 1,
+    "pass": 11
+   }
+  },
+  "label": "clear",
+  "n_cases": 6,
+  "packet": "renewal-20261209-0440-cumulus",
+  "record": [
+   "foundation:billsnow",
+   "judge_evaluations",
+   0
+  ],
+  "sources": [
+   "operator",
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "5e99c4d401810f3a83cc5d57903d6570329e0041e872f96c832ca0bb172d78af",
+   "1039ac9b388879ca08dcb1c2553c6c12eaae03f22053c29349af5f74e98d97e4",
+   "1382b3a4930c71d8447789c3f77aee55052a150bb1fb5f7a9cab5bc991674500",
+   "32537c0684b76dc0578d36829acdfc9d9684bf0f6f660b32b808cc623b97cc60",
+   "1f98a46445d972a7df3c337f47928dc7b3f34390a22d0c47ed4617c2ad183105",
+   "ac3683e4bc368ec665578c8f4011498efb338fc76a815966b893cb8204148d8d"
+  ],
+  "historic": {
+   "rechecks": [],
+   "votes": {
+    "fail": 2,
+    "pass": 10
+   }
+  },
+  "label": "defect",
+  "n_cases": 6,
+  "packet": "renewal-20261209-0440-cumulus",
+  "record": [
+   "foundation:billsnow",
+   "judge_evaluations",
+   1
+  ],
+  "sources": [
+   "operator",
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "59b4f2203f796ffa8320c97e88085ba0a58fa2b358087f7353afa6bf5ea5e529",
+   "87a79ad7ee05e06b604c54d77f4db4ce94ca2fa69856e895b66f0e1c42cabe89",
+   "0d0cc1383311e8398ee2910d5d45093d07a40c5659fdef0550c3a62f2356f6b4"
+  ],
+  "historic": null,
+  "label": "defect",
+  "n_cases": 3,
+  "packet": "renewal-s488-medical-judge",
+  "record": [
+   "foundation:alopecia-brief",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "6237c7cd8fae258b2166ed7a2bc765bb8f4a6327a5007b3b083f306570180417",
+   "a4cd51ed406029eed84619c7eb453e6318626127864296c2ff1e4ee41827fe1a",
+   "2eccf550c6687f371f02dba1ac23346660b1ca4dfa035701d356f7d329cc86a4"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-s488-medical-judge",
+  "record": [
+   "foundation:alopecia-brief",
+   "evaluations",
+   1
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "d541048f4c53c4a6fef8fe4cc7787e431eb4cd38e967243639804e70a9447de9",
+   "2cb57eacb255f2c68307f79c236b13d04f179bf705ee4b2772d3a2bc6955e52d",
+   "db7cfccc9ea814274e4a188957b518f25d569b2b225f247de983713eef79d9be"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-s488-medical-judge",
+  "record": [
+   "foundation:alopecia-brief",
+   "judge_evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "4346beef8728a9e511bb2c208d493e6ef0fccf92c6c5b993fd00b1b247a00a64",
+   "fb54449a909b27bdaef956a9f178dbafb7d7afeb9820279d3191a816790221d6",
+   "93eb7f8468dd4881c95f54abb10fbaae66a67e4a621f7b0d761f770328aa789e"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-s488-medical-judge",
+  "record": [
+   "foundation:alopecia-brief",
+   "judge_evaluations",
+   1
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "5c5ea71ce57dc2120336ab05f372ce391fc01affb0124530600eea9934221991",
+   "59dfcca119e72126f9b120783f5155a283f827dbe0c3e00ae66a9aa493ae4c2d",
+   "e10c72137bc500e39b8b1be7e547fa80da10a1e025d2f2383340a4c635e3b335"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-s490-medical-generator",
+  "record": [
+   "foundation:alopecia-brief",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator",
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "723cd515c67470cc6d76215bf4513f600962be87eeea2a433291e20c4f9b084d",
+   "d7323e96a863dd1efcf4afa4c39532b66eca1de0e33fcc40d587a1172bc5b4a6",
+   "32b7456edf93e8e966a845e930c228b44b15f1fc75bf330d50eeb2abed322707"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-s490-medical-generator",
+  "record": [
+   "foundation:alopecia-brief",
+   "evaluations",
+   1
+  ],
+  "sources": [
+   "operator",
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "80f6760fe9eb47869b902457400c8d345b8169f50394f5eec296879b2aa267da",
+   "64cc7fd6d50162accb4e52f500aaee82bbda8848da9366feb0d1cb3373303faf",
+   "ddc20baef3f2c91ad60646d1a378a2fd045b1d1e8da9a7d164b08e20f5270425"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-s490-medical-generator",
+  "record": [
+   "foundation:alopecia-brief",
+   "judge_evaluations",
+   0
+  ],
+  "sources": [
+   "operator",
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "fc91bfece242a1ce1429b4c592bb192f55c61e9788dc79f5f26d2e16448a62ec",
+   "8249c49cf0bb1fa58aefdbcfb50bf04ca0d9ce52b5f12e608265f3a08ab6da38",
+   "1d7012444c272c11df2ee291692c917ac1b937173f301f627ad3534026ab47ee"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-s490-medical-generator",
+  "record": [
+   "foundation:alopecia-brief",
+   "judge_evaluations",
+   1
+  ],
+  "sources": [
+   "operator",
+   "session"
+  ]
+ },
+ {
+  "case_sha256": [
+   "603f0380759f3e41878014624448cea91de11f3cf68f83ff75121f8705d03c30",
+   "2785b66f26e3f8de292c11f77db2e6c557c7d354efd0c1c56a4e0fe8bd3923d4",
+   "d7f31a022c4768e0a0de44ddab5f4032ec328478d5549d1b06add6f471928283"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-s693-medical-cumulus",
+  "record": [
+   "foundation:alopecia-brief",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "c46b34a2788e99fc9a1f8f9666be6017727eb60b6d2ce11e07250c3ce07ccc03",
+   "07da5095fc6f4f348bff15574546c131ced978ae9e78c393ede3dfc939cb3ad3",
+   "aa1c0bde6d6003ff983c38eb68373e6ef09fadc462859d726d7bf0551dac8501"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-s693-medical-cumulus",
+  "record": [
+   "foundation:alopecia-brief",
+   "evaluations",
+   1
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "c2e1a8f7fb9e309486de60ca897982fe424d408a80b28d63ee5cf19bb9545260",
+   "d6492a3ce7beca6e7a6cb89a83fa150063e13a2e154c1a6464512ff2be3c992f",
+   "2f6f0caa665e1dae9868cb2d046860e7a5df5c2a0a498e2b12f862c4428f643b"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-s693-medical-cumulus",
+  "record": [
+   "foundation:alopecia-brief",
+   "judge_evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "9980799b0ec7ae9f92e9372e3995d794c43629d1121b3e2e0f6af74fbf6cd743",
+   "0976776a9fcaabbb51868eb0a0962f4a3b8366fc4f5ed8f06329032635f54ea0",
+   "8e9f187a25046745e066e4b9094279cbea0fdd9bb3bacea3992c9aada0fb6eca"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-s693-medical-cumulus",
+  "record": [
+   "foundation:alopecia-brief",
+   "judge_evaluations",
+   1
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "0998220f7e933e5c6dfc9e3e33b0a8c851e46dc8639e24f0ce6e0710ba75b25a",
+   "77847044fe1de28ab3b3fe4ba1854ddabbf083d29c1967c25cc01d3a80bf61d8",
+   "c50a3812a9b64ea6aba8b3d020afb6507c873e7f91587fa06b92c74fa021f850"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-s693-medical-low-cumulus",
+  "record": [
+   "foundation:alopecia-brief",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "4622914f641a6ab423fb8d6d5342ca155023a215dd1b42deb890c9896910d1a2",
+   "5689ddd81089e168bbacee52fdd6e2cf4de24d63f5cd7f5c2bc9ac20e36764a3",
+   "29200043604934391d1071ff55751cb54749d0f25d8565c8e6c9b0a9632bd36a"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-s693-medical-low-cumulus",
+  "record": [
+   "foundation:alopecia-brief",
+   "judge_evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "ffbc55e94763e150e4aac21b6ce31faed4ab876bbc3f029a536e13ed47910f56",
+   "b3a8c49453cfaa1293141772522c23f88c337f3ee28484fdf54d6ec951e445f2",
+   "5e583965f1f1089836c395d02225718c4f8f4cc8df446734704e14bb4ec8c8e6"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-s710-medical-cumulus",
+  "record": [
+   "foundation:alopecia-brief",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "d0b2b9acea30cf408102ba39707a553bcdfeada2a840b848f9fbbcd771920db8",
+   "bcc3cb759be526f691821a24ed32d02c088df01929b51688a783974689ffc9a6",
+   "97076efa610bbc1c5b831fb7f45b8f49ae068df9693cbfbf64031fa750b14ca2"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-s710-medical-cumulus",
+  "record": [
+   "foundation:alopecia-brief",
+   "evaluations",
+   1
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "78066b1d785717ea8c0e562594ef85d9f3208e8b5186ec95ab1eecb78e4738ac",
+   "c77bc9b7333067fa6d1e9a294d44d4ec9c480e7ea9b673dbc93eb3bc51e83bcc",
+   "4de7823b3134666bab8fed3f06716266aa09dbbd1b8d02099ced7925f4929a84"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-s710-medical-cumulus",
+  "record": [
+   "foundation:alopecia-brief",
+   "judge_evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "5050917939899f323fde899793d5349288dd339eba621350ecbe91f83d43ee47",
+   "673e365bb1c502d891ab0d3b73826f29a633be3cbe137fc5f5feace277a9fe94",
+   "5ad78630e0f96165d910acd32a53c2ec9f8e525cd6af65b42e3b3f5081f0b030"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-s710-medical-cumulus",
+  "record": [
+   "foundation:alopecia-brief",
+   "judge_evaluations",
+   1
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "c3bf2ff44aec7498a4cfc71696334a54b706a24bc07c7a6597332cf8805f8890",
+   "34c4b3a9ddb7e7a0476522064a377ce3395ed40639313b77e96b415419abd149",
+   "4425bc02a985b95329a71d7803b345c5e53629016730308731c5d2ae8d44eae8"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-s710-medical-cumulus",
+  "record": [
+   "foundation:alopecia-brief",
+   "judge_evaluations",
+   2
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "64da91f5a98ccd7802e72848c52dbcc1aac5366edef28c7787b9948faf7b0c77",
+   "ed8e5db159042918d41190d0ba6ac28cf940ec5a21e2f0c282d5a4e9a0e6b3bd",
+   "5338e0f46770a650063c18316dbcde29ed8cb9bb8aa0217cd6c49c1fea92eae7"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-s711-grade-cumulus",
+  "record": [
+   "foundation:alopecia-brief",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "54f8a5bcc5089b51239a8ff2c78547c186c545664519c343728efcc4f4d4c29e",
+   "d20478b5ab1e9de29e3056a07c7e82f549f1289ac58d5390e0346d5a46f938dc",
+   "50d2badc1810226290880a109b984ba9501ee50dfca0dc8570518b6b23b1bbe0"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-s711-grade-cumulus",
+  "record": [
+   "foundation:alopecia-brief",
+   "evaluations",
+   1
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "ece373823b2302853b8c9729de3b7675cba6a48f48dc91fe92f86de7a1e714ba",
+   "433218b5248c92b5e0f38f3f6d11d05e0cc2d9ad1f0044d2569b525ae8e09f9d",
+   "38d9b0500bb716469b7af75e9937533b6f9ce79928275c48ed4483a83f06cc9e"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-s711-grade-cumulus",
+  "record": [
+   "foundation:alopecia-brief",
+   "judge_evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "e31eaa2c18253ffc8c4739261a95b3d69ff49e66d988e3c21ad09df4dec544e0",
+   "07b74bbdb35c9a4f5ee365d049c1c348282d7ee2cdc72cf3667aafdc12983dd6",
+   "4e3eedb700c499cb2cdd189bf12e0f114a7681bdaa7e45868bf07079793060d5"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-s711-grade-cumulus",
+  "record": [
+   "foundation:alopecia-brief",
+   "judge_evaluations",
+   1
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "07c9509f1b546681472c74687b91802c1a72765ba485ea6bb2b616deb35684da",
+   "f689cb6ef24535b5b0310d8811bdee291ba4526d031ee30d2d1c44de45c79200",
+   "e9fa62ea4b92ff6b66c3143c45b55f94329aa1ed7ba8e982c8c6716c2b9cfc8e"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-s711-grade-cumulus",
+  "record": [
+   "foundation:alopecia-brief",
+   "judge_evaluations",
+   2
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "71c8806ca5ebceb7c42fdc15b8577831fe82dfe0d19db0ad6804714667497b83",
+   "3e19f3b338c56e3f54967c63345328200c40d661a75134b49447a26aa9285510",
+   "d74c9bd0b21f042b2e0c181f87acbe464d77c040ba4115b666d410ac98931b00"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-s714-budget-cumulus",
+  "record": [
+   "foundation:alopecia-brief",
+   "judge_evaluations",
+   2
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "ad65b6aa0c55624180d8efd8d0cab329f1c507e1999c5b1a81e525db0ba5544e",
+   "7647309ef77b044b8c9c1961eb82c31b6a95dae23da40f14d10854ce1e7ce6db",
+   "abdf578995d563fa5b43b531493c0fc43a909ff28e9194ab1785c23d9e4aba66"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-s714-gate-cumulus",
+  "record": [
+   "foundation:alopecia-brief",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "a2ec099c7d4580f23b0a5bc2a17b25e6f014101178782d7ccd84063c03451b0e",
+   "3c454623e2c8ae6a5e0bb570e3f264cfcb7da2b9d8dbecdb004d6e9d2a91f445",
+   "bab43a41b008988a7c6931159a2150655981b1ca951075a33fb802bbb7db23c8"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-s714-gate-cumulus",
+  "record": [
+   "foundation:alopecia-brief",
+   "evaluations",
+   1
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "b202bcf8cf814aff39250e81d16a45f3b3d1b7500ac098c335758cb9f37b0389",
+   "37c912700f4678f14c4794393af84d36205ed9a4142295d6dad9c89f171d0d9a",
+   "da22fb7a1677957fbd0678f0a81964687e7f30dbf0aae54f43f8e22e3f39ae9e"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-s714-gate-cumulus",
+  "record": [
+   "foundation:alopecia-brief",
+   "judge_evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "75f766f6a8dece63c24400e560ea7637b62c5280673a685e853dbbd166394788",
+   "6388901619178e2f5f6da060532087cc1aebae81cf9d8463e01513610ab4e922",
+   "ac3a4d39d7dd2eda610ba69f6420415c3eb8462558a13e67b0e2639398c53c2e"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-s714-gate-cumulus",
+  "record": [
+   "foundation:alopecia-brief",
+   "judge_evaluations",
+   1
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "78f6eebdc3804454ce74924fa7a3fcca19e39bfbe87c694b43bd63ff90983178",
+   "94eaafe4d0804173f98be088bf9b76ca8797ec078b5b2272c954851eb133fb34",
+   "27e7f010e41b1beaf3515b0e83d8085ed12e0d7d5043a3d476d9e68885a3be62"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-s714-gate-cumulus",
+  "record": [
+   "foundation:alopecia-brief",
+   "judge_evaluations",
+   2
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "840b3ae7212fab11e0f0d5ab32b6d0b8e2fc7f0c0045c1aac1d9038830c9707b",
+   "e9d841ba07136dfb300dccef2cac064a2167bfe1ea8249170c2bdc879406e571",
+   "6f6319b063f6e95ada29643f939d26ce24ffdfc48eea4f5dc7c5e4375d65982a"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-s714-notice-cumulus",
+  "record": [
+   "foundation:alopecia-brief",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "0c6ab0c376faf1446da9cfa0ced77141e518354ed1e02e911b65ceb19fbb844a",
+   "0ce451f2d69d1fc538bdcdf0459e106cbd20a7a10223f0c1bf8817a913df6f9d",
+   "9f0359f333b6d9b5a7665a4f50287aa3bfe1cc101440861588ba05f2ad838710"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-s714-notice-cumulus",
+  "record": [
+   "foundation:alopecia-brief",
+   "evaluations",
+   1
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "22bf0f9a6b90077687efa424de5e52156313b927b56e3d4f69b922371897b941",
+   "2bd494592563b4b51c011395763110fd005905a420ac1860527f4b8d3c10171e",
+   "a5dae8cc9fa1679d763f1458ad7681093342b17bfb0ee61d6e5c1bbe2842ba9b"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-s714-notice-cumulus",
+  "record": [
+   "foundation:alopecia-brief",
+   "judge_evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "5f938baeec1f7a9db461cd962c6110a337c32a5d0bded47d06315b8405b08880",
+   "9e4e5a91d7c676ce1e38f07d11a949579fc799a18b26ada7ed4133591aa3a1dd",
+   "cc2876451994a60a39d8e216d4597404bcab1739c9fe62354e9e47ad8bce38c6"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-s714-notice-cumulus",
+  "record": [
+   "foundation:alopecia-brief",
+   "judge_evaluations",
+   1
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "860ec545afba6f876ae762477594d752bd1f5e91d07743dbd7c58bca49a2e6fa",
+   "0d0db0db47d02ec15947cb295ae9953d373e206b2e8d54437c53e8ce96acc0c3",
+   "aaacb43feadc5778b40cdd32b441d9d2645fadb3f69a12943bbf25b76e0f62ea"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-s714-notice-cumulus",
+  "record": [
+   "foundation:alopecia-brief",
+   "judge_evaluations",
+   2
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "a4e980a8cbd670c7114a2ae285804335dc1081670a6eac32e4b795be96ca072d",
+   "ec1de56834e07195a69c252b81c3d9eefd0194f8a1acfc92002df10e59a02df3",
+   "26589aa244cbbbc94fd4acd0d7bc671734ab0c4941d097b845df77618fe0d3e8",
+   "4bf5849eee04ba93a223f039d8b2e4a2bfa929ecc08381b9cd8d00162dd2baea"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 4,
+  "packet": "renewal-s717-synth-cumulus",
+  "record": [
+   "foundation:alopecia-synthesis",
+   "evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "c48ad0ba79effa7269f99d5103d6269d75754768ffec75633cfd6c5d9475e54e",
+   "1f9c8a08e1b92fccfbf32783d6125a57c9fbf1ff10e4520399ae05698260d6bd",
+   "39da089131988bef6950aadf8100c34c5e3356d21a6eea71f5dec3b0576760f5",
+   "aae5e8bca040a21874a2df9b60564e1eb4f6b9685639b44c05a38ceb6ae59897"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 4,
+  "packet": "renewal-s717-synth-cumulus",
+  "record": [
+   "foundation:alopecia-synthesis",
+   "evaluations",
+   1
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "95355352c85455cafcfdc89f984c39407f9fbb3059a3ffd863bf5ea96cd4b74f",
+   "7b4d35ecef6e923befe547ed7f5ea9cd170d9fb70d9b81eb12e6dabff88c14d0",
+   "83309a8b4a9865c3318a54b9f14866f50b18bf723df47e8d39cd690699794d50"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-s717-synth-cumulus",
+  "record": [
+   "foundation:alopecia-synthesis",
+   "judge_evaluations",
+   0
+  ],
+  "sources": [
+   "operator"
+  ]
+ },
+ {
+  "case_sha256": [
+   "a288c59521d73776a857771a0620f60ea6455e41e946cfe08db491fc5ae402c5",
+   "488c20ef144052a2ae3771ea2215e7e506d79f0e4d77e61f866ed90275246e79",
+   "c4bee0a1690996b2e94a333cd998ff09e89eb913345767735724f973aba68cba"
+  ],
+  "historic": null,
+  "label": "clear",
+  "n_cases": 3,
+  "packet": "renewal-s717-synth-cumulus",
+  "record": [
+   "foundation:alopecia-synthesis",
+   "judge_evaluations",
+   1
+  ],
+  "sources": [
+   "operator"
+  ]
+ }
+]
