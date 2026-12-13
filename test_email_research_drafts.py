@@ -158,9 +158,16 @@ class DraftTests(unittest.TestCase):
             self.assertLess(time.monotonic()-started,3)
 
     def test_tick_observes_without_automatic_research_by_default(self):
-        with patch.object(E,'observe') as observe, patch.object(E,'work') as work:
+        with patch.object(E,'observe',return_value=0) as observe, patch.object(E,'work') as work:
             E.main(['tick','--root',str(self.root)])
             observe.assert_called_once();work.assert_not_called()
+            self.assertEqual(json.loads((self.root/E.DIRECTORY/'last-scan.json').read_text())['status'],'ok')
+
+    def test_observer_failure_has_metadata_receipt_and_nonzero_exit(self):
+        with patch.object(E,'observe',side_effect=RuntimeError('private text must not escape')):
+            self.assertEqual(E.main(['tick','--root',str(self.root)]),2)
+        receipt=(self.root/E.DIRECTORY/'last-scan.json').read_text()
+        self.assertIn('RuntimeError',receipt);self.assertNotIn('private text',receipt)
 
     def test_no_sending_configuration_exists(self):
         self.cfg['mode']='live';(self.root/E.CONFIG).write_text(json.dumps(self.cfg))

@@ -364,14 +364,23 @@ def main(argv=None):
     cfg=config(args.root)
     if not cfg:
         print(json.dumps({'enabled':False,'send_allowed':False}));return
+    observed=None
     try:
         if args.command in ('scan','tick'):
             with lock(Path(args.root)/DIRECTORY/'worker.lock'):
-                observe(args.root,cfg)
+                observed=observe(args.root,cfg)
+                deep.save_state(Path(args.root)/DIRECTORY/'last-scan.json',
+                    {'observed_at':time.time(),'eligible_count':observed,'host':host(),
+                     'mode':'draft-only','send_allowed':False,'status':'ok'})
         if args.command=='work' or (args.command=='tick' and cfg.get('run_approved') is True):
             work(args.root,cfg)
     except BlockingIOError:
         print(json.dumps({'status':'busy','send_allowed':False}));return
+    except Exception as exc:
+        receipt={'observed_at':time.time(),'status':'failed','error_type':type(exc).__name__,
+                 'mode':'draft-only','send_allowed':False}
+        deep.save_state(Path(args.root)/DIRECTORY/'last-scan.json',receipt)
+        print(json.dumps(receipt));return 2
     counts={}
     for p in (args.root/DIRECTORY).glob('*/job.json'):
         j=json.loads(p.read_text());counts[j['status']]=counts.get(j['status'],0)+1
@@ -379,4 +388,4 @@ def main(argv=None):
 
 
 if __name__=='__main__':
-    main()
+    raise SystemExit(main())
