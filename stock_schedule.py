@@ -666,7 +666,9 @@ def checked_prose(system,data,task,audit=None):
                 json.dumps({'evidence':data,'draft':text}),task+'-review'))
             if reviewed.get('passed') is True and reviewed.get('issues'):reviewed['passed']=False
             review=research.review_verdict(json.dumps(reviewed))
-            if audit:audit(dict(review,attempt=attempt,terminal=recorded or attempt==PROSE_ATTEMPTS-1))
+            # S735: keep the draft beside its verdict (private run folder). Without it,
+            # three failed weeks could be read only from the reviewer's side.
+            if audit:audit(dict(review,attempt=attempt,terminal=recorded or attempt==PROSE_ATTEMPTS-1,draft=text))
             if review['passed']:return text
             correction='\nPrevious draft:\n'+text+'\nCorrect each issue, omitting any claim that cannot be supported: '+json.dumps(review['issues'])
         raise ValueError('weekly_review_failed')
@@ -847,7 +849,11 @@ def public_followup():
     return {'sources':sources,'gaps':gaps}
 
 
-WITHHELD_REASON='Reason withheld: the independent source-decision review did not pass, so this trial keeps its recorded status.'
+# S735: the old text said the trial "keeps its recorded status" beside the model's
+# disputed REJECT or KEEP TRIALING label. The report's reviewer called that a
+# contradiction, the last finding of each failed run on 11-22, 11-29 and 12-13.
+WITHHELD_REASON=('No decision applied: the independent source-decision review did not pass, so the proposed '
+                 'decision and its reason are withheld and this source stays on trial.')
 
 
 def validate_adoptions(data,trials):
@@ -899,9 +905,9 @@ def adopt_sources(trials,questions,folder):
             # S542: nothing the reviewer rejected is adopted, and the report still runs.
             # S554: its reasons stay in adoption-rejected.json. Offered to the report
             # as reviewed, they sank its review even when the prose was true.
-            for row in choices:
-                if row['decision']=='ADOPT':row.update(decision='KEEP TRIALING',quote='')
-                row['reason']=WITHHELD_REASON
+            # S735: the disputed decision is withheld with its reason. Only ADOPT
+            # changes any state (install_adoptions), so every trial stays on trial.
+            for row in choices:row.update(decision='KEEP TRIALING',quote='',reason=WITHHELD_REASON)
     return choices
 
 
@@ -987,6 +993,8 @@ def discovery(live,date,folder):
     data={'trials':trials,
           'reviewed_decisions':choices,
           'constraints':'Never re-adopt rejected promotional mail. Public Fisher research is allowed. No paid access, signup, outreach or downloads. Company sources are management claims; 13F/disclosures are delayed. Publication, observation and transaction dates differ.'}
+    # S735: a failed review used to leave no evidence; trials.json is written only on success.
+    atomic(folder/'prose-evidence.json',data)
     text=checked_prose('Review these actual public-source trials for the independent paper portfolio. A table of each trial\'s status, failure code, title, published date, archived characters, decision and reason is printed separately; do not refer to it. '
         'Refer to a trial only by the number in its trial field. Report each fetched trial\'s identity, access and full-content limits as its supplied fields and excerpt show them. '
         'A successful HTTP response or a long index is not proof of a full article or transcript. text is an excerpt: do not describe a source beyond it. '

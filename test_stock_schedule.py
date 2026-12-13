@@ -403,6 +403,27 @@ class ScheduleChecks(unittest.TestCase):
         self.assertEqual(kept['decisions'][0]['reason'],decision['reason'])
         self.assertEqual(S.validate_adoptions({'decisions':choices},trials)[0]['reason'],S.WITHHELD_REASON)
 
+    def test_failed_review_applies_no_disputed_decision(self):
+        # S735: a disputed REJECT kept beside a reason saying the trial "keeps its
+        # recorded status" read as a contradiction, the final finding of the failed
+        # 11-22, 11-29 and 12-13 reports. Every trial now stays on trial, consistently.
+        import json
+        from pathlib import Path
+        trials=[{'trial':0,'status':'fetched','published':None,'text':QUOTE},{'trial':1,'status':'failed','failure':'http_429'}]
+        proposed=[{'trial':0,'decision':'KEEP TRIALING','reason':'Synthetic reason the reviewer disputed for a date.','quote':''},
+                  {'trial':1,'decision':'REJECT','reason':'Synthetic reason for a page that never loaded.','quote':''}]
+        with tempfile.TemporaryDirectory() as td,patch.object(S,'ROOT',Path(td)), \
+             patch.object(S.media,'complete',return_value=json.dumps({'decisions':proposed})), \
+             patch.object(S.research,'structured_review',return_value='{"passed":false,"issues":["Reason states a date."]}'):
+            folder=Path(td)/'run';folder.mkdir()
+            choices=S.adopt_sources(trials,['need'],folder)
+            kept=json.loads((folder/'adoption-rejected.json').read_text())
+        self.assertEqual([(c['decision'],c['reason'],c['quote']) for c in choices],[('KEEP TRIALING',S.WITHHELD_REASON,'')]*2)
+        self.assertEqual([d['decision'] for d in kept['decisions']],['KEEP TRIALING','REJECT'])
+        # A trial's status field is its fetch result; the reason must not borrow the word.
+        self.assertNotIn('status',S.WITHHELD_REASON.lower())
+        self.assertEqual(S.validate_adoptions({'decisions':choices},trials),choices)
+
     def test_passed_review_keeps_reasons(self):
         import json
         from pathlib import Path
@@ -475,6 +496,11 @@ class ScheduleChecks(unittest.TestCase):
                 self._discovery_preview(td,prose)
             from pathlib import Path
             self.assertFalse((Path(td)/'run/preview.md').exists())
+            # S735: the evidence the failed review judged is kept (trials.json is not).
+            evidence=json.loads((Path(td)/'run/prose-evidence.json').read_text())
+            self.assertEqual([t['trial'] for t in evidence['trials']],[0,1,2])
+            self.assertEqual(oct((Path(td)/'run/prose-evidence.json').stat().st_mode)[-3:],'600')
+            self.assertFalse((Path(td)/'run/preview-trials.json').exists())
 
     def test_adopted_source_is_read_by_daily_followup(self):
         from pathlib import Path
@@ -632,6 +658,9 @@ class ScheduleChecks(unittest.TestCase):
                     S.checked_prose('system',{},'task',audit=S.prose_audit(folder,'checks.json','stockscorecard'))
             checks=json.loads((folder/'checks.json').read_text())
             self.assertEqual((checks['attempt'],len(checks['earlier'])),(2,2))
+            # S735: the draft each verdict judged stays beside it (private folder).
+            self.assertEqual([a['draft'] for a in checks['earlier']+[checks]],['draft']*3)
+            self.assertEqual(oct((folder/'checks.json').stat().st_mode)[-3:],'600')
             raw=(folder/'prose-failure-summary.json').read_text();summary=json.loads(raw)
             self.assertEqual((summary['code'],summary['attempts']),('weekly_review_failed',3))
             self.assertEqual(summary['review_categories'],{'invented or unsupported date':1,'claim not supported by the evidence':2})
