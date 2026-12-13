@@ -460,7 +460,10 @@ def live_adapters(state):
                    'requirement, preserve required sections and citations, and put '
                    'remaining alternatives or missing evidence in unchecked angles. '
                    'Copy comparison requirement labels exactly from the supplied hard requirements. '
-                   'Do not add new optional requirements or unrelated comparison rows.')
+                   'Do not add new optional requirements or unrelated comparison rows. '
+                   'For a question about one specific API behavior, assess only that requested '
+                   'behavior as one option. Do not add its default or opposite setting as a '
+                   'second option unless the original brief explicitly asks for that comparison.')
         # High-effort synthesis needs reasoning headroom on real evidence. The
         # existing admission still checks capacity, estimated cost and truncation.
         original_council=R._council

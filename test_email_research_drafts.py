@@ -149,6 +149,19 @@ class DraftTests(unittest.TestCase):
             self.assertTrue(spawn.call_args.kwargs['start_new_session'])
             spawn.return_value.wait.assert_not_called()
 
+    def test_timeout_kills_isolated_child_process(self):
+        script=self.root/'sleep_worker.py'
+        script.write_text('import time\ntime.sleep(30)\n')
+        with E.lock(self.root/'lease') as fd, patch.object(E,'__file__',str(script)):
+            started=time.monotonic()
+            self.assertEqual(E.launch(self.root,self.root,.1,fd),-1)
+            self.assertLess(time.monotonic()-started,3)
+
+    def test_tick_observes_without_automatic_research_by_default(self):
+        with patch.object(E,'observe') as observe, patch.object(E,'work') as work:
+            E.main(['tick','--root',str(self.root)])
+            observe.assert_called_once();work.assert_not_called()
+
     def test_no_sending_configuration_exists(self):
         self.cfg['mode']='live';(self.root/E.CONFIG).write_text(json.dumps(self.cfg))
         with self.assertRaises(ValueError):E.config(self.root)

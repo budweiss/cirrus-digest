@@ -85,9 +85,12 @@ A zero CLI exit or a round-limit stop does not qualify an answer for delivery.
 
 The existing email agent dispatches a detached `tick` after completing its poll
 and releasing its email lock. No config means no process or behavior change.
-With draft-only config, this captures eligible requests and runs at most one
-approved public round without blocking the email service. No new timer is
-installed. An empty approval map performs local metadata capture only.
+With draft-only config, this captures eligible requests. Only an explicit
+`run_approved: true` enables automatic execution of approved public rounds;
+otherwise the hook observes locally and `work` is operator-invoked. It never
+blocks the existing email service. No new timer is
+installed. The initial deployment uses `run_approved: false` and an empty approval map:
+local metadata capture only, with zero new model/search calls for real mail.
 Before delivery promotion, qualify multiple live public questions, whole-request
 cost accounting, privacy handling and final recipient/thread/attachment behavior.
 Existing uncertain-send holds and actual Sent Mail proof must remain authoritative.

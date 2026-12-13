@@ -368,7 +368,7 @@ def main(argv=None):
         if args.command in ('scan','tick'):
             with lock(Path(args.root)/DIRECTORY/'worker.lock'):
                 observe(args.root,cfg)
-        if args.command in ('work','tick'):
+        if args.command=='work' or (args.command=='tick' and cfg.get('run_approved') is True):
             work(args.root,cfg)
     except BlockingIOError:
         print(json.dumps({'status':'busy','send_allowed':False}));return
