@@ -143,6 +143,61 @@ def rank_sources(seeds, urls, domains):
     return sorted(unique, key=lambda u: (u not in seeds, not primary(u)))
 
 
+def trim_insufficient_citations(raw, review):
+    """Repair citation lists only with complete independent per-source evidence.
+
+    Never remove contradictory evidence, missing votes, unknown URLs, or claims.
+    The derived draft must pass the entire unchanged checker again before use.
+    """
+    data=json.loads(raw);votes={}
+    for batch in review.get('witness_reviews',[]):
+        for unit_id,items in batch.items():votes[unit_id]=items
+    repairs=[]
+    for entry in review.get('checks',[]):
+        unit=entry['unit'];uid=unit['id']
+        if uid.startswith('property-') or entry['review']['verdict']!='unsure':continue
+        sources=[d['url'] for d in unit['sources']]
+        outcomes=votes.get(uid,[])
+        if (unit.get('missing_sources') or len(outcomes)!=len(sources)
+                or {v.get('source') for v in outcomes}!=set(sources)
+                or any(v['relation'] not in ('entails','insufficient') for v in outcomes)):
+            continue
+        keep={v['source'] for v in outcomes if v['relation']=='entails'}
+        if not keep or keep==set(sources):continue
+        if uid.startswith('row-'):
+            _,i,j=uid.split('-');claim=data['comparison'][int(i)]['evidence'][int(j)]
+        else:
+            section,i=uid.rsplit('-',1);claim=data[section][int(i)]
+        if set(claim['sources'])!=set(sources) or claim['text']!=unit['claim']:continue
+        removed=[url for url in claim['sources'] if url not in keep]
+        claim['sources']=[url for url in claim['sources'] if url in keep]
+        repairs.append({'unit_id':uid,'removed_insufficient_sources':removed})
+    return json.dumps(data),repairs
+
+
+def checked_with_citation_repair(raw, findings, question, requirements, state):
+    import research_support as support, research_task as R
+    checked=support.verify(raw,findings,question,requirements,state)
+    remember_checked(state,checked)  # Keep narrow checked facts even if repair later fails.
+    if state.get('citation_support_repair_used') or not state.get('support_reviews'):
+        return checked
+    derived,repairs=trim_insufficient_citations(raw,state['support_reviews'][-1])
+    if not repairs:return checked
+    state['citation_support_repair_used']=True
+    audit={'round':len(state['rounds']),'original_sha256':hashlib.sha256(raw.encode()).hexdigest(),
+           'derived_sha256':hashlib.sha256(derived.encode()).hexdigest(),'repairs':repairs,
+           'derived_draft':derived,'status':'started'}
+    state.setdefault('citation_support_repairs',[]).append(audit)
+    try:
+        R.render_synthesis(derived,json.dumps(findings))
+        repaired=support.verify(derived,findings,question,requirements,state)
+        audit['status']='rechecked'
+        return repaired
+    except Exception as exc:
+        audit.update(status='repair_unavailable',error_type=type(exc).__name__)
+        return checked
+
+
 def remember_checked(state, checked):
     """Retain exact checked facts; never promote them to a broader row conclusion."""
     data = json.loads(checked)
@@ -507,7 +562,7 @@ def live_adapters(state):
                         # progress detection, follow-up planning and stop decisions.
                         import research_support as support
                         raw=state['synthesis_receipts'][-1]['raw']
-                        checked=support.verify(raw,findings,q,reqs,state)
+                        checked=checked_with_citation_repair(raw,findings,q,reqs,state)
                         remember_checked(state,checked)
                         report=R.render_synthesis(checked,json.dumps(findings))
                     else:
@@ -525,7 +580,7 @@ def live_adapters(state):
                                 'raw':clean,'sha256':hashlib.sha256(clean.encode()).hexdigest(),
                                 'format_valid':True,'quarantined_from':original['sha256'],
                                 'withheld_citations':removed})
-                            checked=support.verify(clean,findings,q,reqs,state)
+                            checked=checked_with_citation_repair(clean,findings,q,reqs,state)
                             remember_checked(state,checked)
                             return R.render_synthesis(checked,json.dumps(findings))
                     if (str(exc)!='invalid research synthesis citation structure' or attempt

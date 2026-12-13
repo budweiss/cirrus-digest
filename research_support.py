@@ -229,6 +229,7 @@ def witness_relations(units,checks):
     out={}
     for c in result:
         if c['relation'] not in ('entails','contradicts','insufficient'):raise ValueError('invalid witness relation')
+        c['source']=items[int(c['id'])]['source']
         out.setdefault(links[c['id']],[]).append(c)
     return out
 

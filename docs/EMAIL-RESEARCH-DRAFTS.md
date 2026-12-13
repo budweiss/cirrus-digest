@@ -94,3 +94,21 @@ local metadata capture only, with zero new model/search calls for real mail.
 Before delivery promotion, qualify multiple live public questions, whole-request
 cost accounting, privacy handling and final recipient/thread/attachment behavior.
 Existing uncertain-send holds and actual Sent Mail proof must remain authoritative.
+
+## Bounded citation repair
+
+The public JSON fixture exposed a draft citing several documentation versions
+for one statement. Some selected passages established the statement and others
+were incomplete. The strict source checker correctly held the whole statement.
+
+Independent witness reviews now retain the exact source URL with each verdict.
+Once per investigation, the caller may remove a citation marked `insufficient`
+only when every original citation has a complete, uniquely source-bound verdict,
+at least one source entails the unchanged claim, and no source contradicts it.
+Missing votes, unknown/unretrieved URLs, failed authority checks, contradictory
+sources and claims with no supporting source remain held. Claims are never
+rewritten by this repair. A derived draft must pass the same format validator
+and the entire source checker again, including source authority, exact witnesses,
+neutral requirement checks and independent witness review. Failure retains the
+previous checked result. Original and derived drafts, removed citations and
+both check results remain auditable. No extra paid drafting call is introduced.

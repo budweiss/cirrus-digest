@@ -222,6 +222,48 @@ class DraftTests(unittest.TestCase):
         self.assertEqual(rows,['Required evidence: Preserves Unicode'])
         self.assertEqual(angles,[])
 
+    def citation_case(self):
+        raw={'comparison':[{'requirement':'Local search','option':'Server','status':'supported',
+             'evidence':[{'text':'Local search works.','sources':['https://a.test','https://b.test']}]}]}
+        review={'checks':[{'unit':{'id':'row-0-0','claim':'Local search works.',
+                  'sources':[{'url':'https://a.test'},{'url':'https://b.test'}]},
+                  'review':{'verdict':'unsure'}}],
+                'witness_reviews':[{'row-0-0':[{'source':'https://a.test','relation':'entails'},
+                                              {'source':'https://b.test','relation':'insufficient'}]}]}
+        return raw,review
+
+    def test_only_independently_insufficient_citations_can_be_trimmed(self):
+        raw,review=self.citation_case()
+        fixed,repairs=D.trim_insufficient_citations(json.dumps(raw),review)
+        claim=json.loads(fixed)['comparison'][0]['evidence'][0]
+        self.assertEqual(claim['sources'],['https://a.test'])
+        self.assertEqual(claim['text'],'Local search works.');self.assertEqual(len(repairs),1)
+        self.assertEqual(raw['comparison'][0]['evidence'][0]['sources'],['https://a.test','https://b.test'])
+
+    def test_conflicts_missing_votes_and_unknown_sources_cannot_be_trimmed(self):
+        for problem in ('contradiction','missing','unknown','no_support'):
+            raw,review=self.citation_case();votes=review['witness_reviews'][0]['row-0-0']
+            if problem=='contradiction':votes[1]['relation']='contradicts'
+            if problem=='missing':votes.pop()
+            if problem=='unknown':review['checks'][0]['unit']['missing_sources']=['https://x.test']
+            if problem=='no_support':votes[0]['relation']='insufficient'
+            _,repairs=D.trim_insufficient_citations(json.dumps(raw),review)
+            self.assertEqual(repairs,[])
+
+    def test_repaired_citations_must_pass_full_checker_again(self):
+        raw,review=self.citation_case();state={'rounds':[{}]}
+        calls=[]
+        def verify(value,*args):
+            calls.append(json.loads(value));state.setdefault('support_reviews',[]).append(review)
+            return json.dumps({'comparison':[],'stage':'first' if len(calls)==1 else 'second'})
+        with patch('research_support.verify',side_effect=verify),patch('research_task.render_synthesis'):
+            result=D.checked_with_citation_repair(json.dumps(raw),{},'Q',[],state)
+            self.assertEqual(json.loads(result)['stage'],'second')
+            self.assertEqual(len(calls),2)
+            self.assertEqual(calls[1]['comparison'][0]['evidence'][0]['sources'],['https://a.test'])
+            D.checked_with_citation_repair(json.dumps(raw),{},'Q',[],state)
+            self.assertEqual(len(calls),3)  # one repair per investigation, not per round
+
     def test_source_ranking_and_stable_requirements(self):
         self.assertEqual(D.rank_sources([],['https://blog.test/a','https://sqlite.org/b'],['sqlite.org'])[0],
                          'https://sqlite.org/b')

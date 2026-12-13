@@ -243,3 +243,13 @@ qualified by “built-in,” “by default,” or “free edition/version/plan�
 a broader requirement that omits that qualifier. A live regression retains the
 explicit absence of built-in backup tools while withholding the overextended claim
 that no documented automation mechanism exists. Valid underlying facts stay visible.
+
+## Incoming email: draft-only integration (S735)
+
+`email_research_drafts.py` now connects held email requests to this process through
+an explicitly approved public brief. It preserves request identity, source and
+spending history, runs one bounded round at a time, and saves drafts without a
+send path. The existing email poll dispatches its observer asynchronously.
+Real-email deployment starts in observation-only mode; automatic research and
+sending are not enabled. See [the runbook](EMAIL-RESEARCH-DRAFTS.md) and
+[validation record](evaluations/s735-email-research-drafts/README.md).
