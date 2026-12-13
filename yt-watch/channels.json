@@ -44,6 +44,14 @@
       "verified": "2026-09-18: live RSS title Rob Braxman Tech; recent privacy/AI titles inspected"
     },
     {
+      "name": "Rob Braxman Tech Deep Dive",
+      "handle": "@RobBraxmanDeepTechDive",
+      "channel_id": "UCHpVl2sdFncOr36nHGWNpdg",
+      "lane": "hardware",
+      "why": "Track local inference, open weights and offline archives. Treat modified models as research leads only.",
+      "verified": "2026-12-12 via CIRRUS RSS, 15 videos including channel review for BAXINBeihZ0"
+    },
+    {
       "name": "2GuysTek",
       "handle": "@2GuysTek",
       "channel_id": "UCZy4S2PF9OraTjNpYV-8K3w",
@@ -145,6 +153,14 @@
       "lane": "hardware",
       "why": "Practical coverage of open local LLMs, model families, inference runtimes and agent tooling. Review Inkling 2 Mini and comparable releases for tests relevant to MacBook, CIRRUS and CUMULUS; treat creator claims as leads and verify them on our systems.",
       "verified": "2026-12-01: channel page identity and live RSS title 'Sam Witteveen'; 15 videos in feed"
+    },
+    {
+      "name": "Leo Everyday Tech",
+      "handle": "@LeoEverydayTech",
+      "channel_id": "UCqi7SaPcQ3o_TTUjkspR2dg",
+      "lane": "hardware",
+      "why": "Apple Silicon local inference, memory, concurrency and model benchmarks for Stratus.",
+      "verified": "2026-12-13, 15 videos in live RSS"
     }
   ]
 }

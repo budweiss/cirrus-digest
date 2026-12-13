@@ -110,6 +110,8 @@ LINE_UP_MBPS = 158.0
 #           that data arrives 2026-08-20. Treat these as placeholders and
 #           replace them, rather than quoting them as if they were measured.
 JOB = {
+    "com.cirrus.aurora": ("light", 4, 1, "RSS and one local Cumulus1 classification batch of up to five excerpts"),
+    "rime-health.timer": ("light", 1, 0, "read-only archive status and receipt counts"),
     "com.cirrus.modelbenchmark": ("light", 4, 0, "activity check; max two runs/day of three serial 64-token calls, 185-second driver ceiling"),
     "cowork-model-benchmark-cumulus1.timer": ("light", 4, 0, "activity check; max two bounded local benchmark runs/day"),
     "cowork-model-benchmark-cumulus2.timer": ("light", 4, 0, "activity check; max two bounded local benchmark runs/day"),
@@ -197,6 +199,7 @@ _DEFAULT = ("heavy", 15, 50, "UNREGISTERED -- treated as heavy until profiled")
 # not same-morning producers for it, and flagging them forever trains everyone
 # to skip the audit (T9) -- the same reasoning as the reboot exemption below.
 AFTER_BRIEF_OK = {
+    "rime-health.timer": "Continuous half-hourly archive health checks independent of the morning brief",
     "com.cirrus.telewardenfix": "S614: twice-daily repair worker replaces desktop repair sessions; next brief reports results",
     "com.cirrus.modelbenchmark": "S612: Buddy requested activity-triggered checks through the day; separate daily report summarizes the previous complete day",
     "cowork-model-benchmark-cumulus1.timer": "S612: continuous activity checks; next daily model report covers prior-day benchmarks, not this morning brief's producer chain",
@@ -288,6 +291,7 @@ _CIRRUS_LINE = re.compile(
     r"^\s+(?P<job>com\.cirrus\.\S+)\s+(?P<h>\d{2}):(?P<m>\d{2})"
     r"(?:\s+\(weekday (?P<wd>\d)\))?"
     r"(?:\s+\(day (?P<md>\d+)\))?"
+    r"(?:\s+\(month (?P<month>\d+)\))?"
     r"(?P<dormant>\s+\[dormant\])?\s*$")
 # CUMULUS lines are the unit's own OnCalendar, e.g.
 #   "  cirrus-billsnow.timer   Mon 04:00:00"  /  "  cirrus-daily.timer  *-*-* 03:00:00"
@@ -386,6 +390,7 @@ def parse_schedule(text: str, unparsed: list = None):
                         # is the safe direction for a tool whose job is to say
                         # whether a slot is free.
                         "monthday": int(md) if md else None,
+                        "month": int(m["month"]) if m["month"] else None,
                         "dormant": bool(m.group("dormant"))})
             continue
         m = _CUMULUS_LINE.match(line)

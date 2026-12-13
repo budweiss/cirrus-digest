@@ -93,7 +93,7 @@ AREAS = [
       "agent sdk", "context engineering")),
     ("Local models & serving",
      ("ollama", "vllm", "llama.cpp", "gguf", "quantiz", "fp8", "nvfp4", "local model",
-      "local llm", "qwen", "gpt-oss", "gemma", "tokens per second", "tok/s",
+      "local llm", "deepseek", "abliterat", "open weight", "open-weight", "qwen", "gpt-oss", "gemma", "tokens per second", "tok/s",
       "context window", "speculative", "kv cache", "inference")),
     ("Hardware",
      ("mac studio", "dgx spark", "gb10", "m4 max", "m5", "unified memory",
@@ -709,6 +709,7 @@ def _selftest(g):
     ck("browser: custom Substack and non-Medium links keep their own route",
        browser_url({'url': 'https://example.com/p/article-ab12cd34ef56',
                     'kind': 'substack'}) == 'https://example.com/p/article-ab12cd34ef56')
+    ck("areas: modified weights", "Local models & serving" in areas_for("Abliterated Models - Our Ticket to AI Freedom"))
     ck("areas: DGX Spark is hardware", "Hardware" in areas_for("Two DGX Spark nodes"))
     ck("areas: a CLAUDE.md tip is harness", areas_for("keep CLAUDE.md short")[0].startswith("Agent harness"))
     ck("areas: nothing matched is Other", areas_for("a recipe for bread") == ["Other"])
