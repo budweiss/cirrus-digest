@@ -1123,6 +1123,15 @@ def main():
     if handoffs and cfg.get('attachment_shadow'):
         lock.close()     # answering is done; a manual run need not wait for the local read
         shadows = shadow_handoffs(root, cfg, handoffs, creds)
+    # S735: isolated draft observer/worker. No config means no behavior change.
+    # Release the email lock before its short budget reservation; never wait for research.
+    lock.close()
+    try:
+        import email_research_drafts
+        email_research_drafts.dispatch(root)
+    except Exception as exc:
+        # Fixed metadata only: no mail contents, credentials or exception text.
+        print(json.dumps({'draft_worker_dispatch_error': type(exc).__name__}))
     print(json.dumps(dict({'outcomes': outcomes, 'alerts': alerted},
                           **({'attachment_shadow': shadows} if shadows else {}))))
     return 0

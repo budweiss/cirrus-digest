@@ -6,6 +6,7 @@ inputs. Checkpoints retain the same budget/session across explicitly approved ex
 """
 import argparse
 import contextlib
+import fcntl
 import hashlib
 import html
 import ipaddress
@@ -31,22 +32,42 @@ def relevant_excerpt(text, question, limit=1000):
     """Select a contiguous query-relevant passage, without inventing a summary."""
     if len(text.encode()) <= limit:
         return text
-    ignored = set('what which where when does with from that these this their according official documentation supported support platforms knowledge base running'.split())
-    terms = set(re.findall(r'[a-z]{3,}', question.lower())) - ignored
-    def score(passage):
-        words = set(re.findall(r'[a-z]{3,}', passage.lower()))
-        return len(words & terms)
+    ignored = set('what which where when does with from that these this their according official documentation supported support platforms knowledge base running using explain whether'.split())
+    terms = set(re.findall(r'[a-z_][a-z0-9_]*', question.lower())) - ignored
+    # Rare identifiers and values (ensure_ascii, False) matter more than repeated
+    # words such as "output". Center candidates on matches so the answer does not
+    # fall just beyond an arbitrary 350-character window boundary.
+    import math
+    frequencies = {t: len(re.findall(r'\b'+re.escape(t)+r'\b', text.lower())) for t in terms}
+    weights = {t: 1 / math.sqrt(max(1, frequencies[t])) for t in terms}
+    starts = {0}
+    for match in re.finditer(r'[A-Za-z_][A-Za-z0-9_]*', text):
+        if match.group().lower() in terms:
+            starts.add(max(0, match.start()-180))
+            starts.add(match.start())
+    assignments=re.findall(r'([a-z_][a-z0-9_]*)\s*=\s*(false|true|none|[0-9]+)',question.lower())
+    anchors=set(re.findall(r'\b[a-z][a-z0-9]*_[a-z0-9_]+\b',question.lower()))
     candidates = []
-    for start in range(0, len(text), 350):
-        if start:
+    for start in sorted(starts):
+        if start and text[start-1].isalnum():
             boundary = text.find(' ', start)
             if boundary < 0: continue
             start = boundary + 1
         passage = clipped(text[start:], limit)
         if start + len(passage) < len(text) and ' ' in passage:
             passage = passage.rsplit(' ', 1)[0]
-        candidates.append(passage)
-    return max(candidates, key=score) if candidates else clipped(text, limit)
+        words = set(re.findall(r'[a-z_][a-z0-9_]*', passage.lower()))
+        score = sum(weights[t] for t in words & terms)
+        if anchors:
+            positions=[passage.lower().find(a) for a in anchors if a in passage.lower()]
+            # A parameter near the end is exactly the truncation failure: prefer
+            # its explanation near the beginning, leaving room for both cases.
+            if positions:score += 10 * (1-min(positions)/max(1,len(passage)))
+        for name,value in assignments:
+            if re.search(re.escape(name)+r'.{0,500}\b'+re.escape(value)+r'\b',passage.lower(),re.S):
+                score += 20
+        candidates.append((score, passage))
+    return max(candidates, key=lambda p:p[0])[1] if candidates else clipped(text, limit)
 
 
 def question_key(text):
@@ -93,6 +114,35 @@ def requirements_assessed(report, requirements):
             else empirical_rows > 0)
 
 
+def requirement_ids(state):
+    return [{'id': hashlib.sha256(question_key(r).encode()).hexdigest()[:16], 'requirement': r}
+            for r in state['requirements']]
+
+
+def rank_sources(seeds, urls, domains):
+    """Prefer operator-specified official domains, never infer source authority from ranking."""
+    def primary(url):
+        host = urllib.parse.urlsplit(url).hostname or ''
+        return any(host == d or host.endswith('.' + d) for d in domains)
+    unique = list(dict.fromkeys(seeds + list(urls)))
+    return sorted(unique, key=lambda u: (u not in seeds, not primary(u)))
+
+
+def remember_checked(state, checked):
+    """Retain exact checked facts; never promote them to a broader row conclusion."""
+    data = json.loads(checked)
+    state['checked_assessment'] = data
+    facts = state.setdefault('verified_facts', {})
+    # The check removes failing evidence even when a separate property check holds the row.
+    for row in data.get('comparison', []):
+        for claim in row['evidence']:
+            if not claim.get('sources'): continue
+            identity = {'text': claim['text'], 'sources': claim['sources'], 'option': row['option']}
+            key = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+            facts.setdefault(key, dict(identity, first_round=len(state['rounds']),
+                                       requirement=row['requirement'], scope='fact_only'))
+
+
 def new_state(question, requirements, rounds=10, questions=3, budget=50):
     if not 1 <= rounds <= 10 or not 1 <= questions <= 6 or not 0 < budget <= 50:
         raise ValueError('limits_out_of_range')
@@ -123,14 +173,17 @@ def save_state(path, state):
     os.replace(tmp, path)
 
 
-def run(state, plan, gather, synthesise, spent, checkpoint=lambda s: None):
+def run(state, plan, gather, synthesise, spent, checkpoint=lambda s: None, round_quota=None):
     """Sequential bounded expansion. Adapters enforce actual call admission/budget."""
     if state['stop_reason']:
         raise ValueError('stopped_run_requires_explicit_extension')
+    invocation_start = len(state['rounds'])
     seen_urls = {d['url'] for docs in state['findings'].values() for d in docs}
     seen_text = {hashlib.sha256(d['text'].encode()).hexdigest()
                  for docs in state['findings'].values() for d in docs}
     while len(state['rounds']) < state['round_limit']:
+        if round_quota is not None and len(state['rounds']) - invocation_start >= round_quota:
+            state['stop_reason'] = 'paused'; break
         if state['searches'] >= state['max_searches']:
             state['stop_reason'] = 'search_limit'; break
         if spent() + state['searches'] * SEARCH_USD >= state['budget_usd']:
@@ -140,7 +193,7 @@ def run(state, plan, gather, synthesise, spent, checkpoint=lambda s: None):
         reason = 'Initial questions needed to answer the brief.'
         if state['rounds']:
             reason = 'Investigate unresolved requirements and evidence gaps from the preceding report.'
-            data = {'unresolved_requirements': [], 'unchecked_angles': [], 'previous_queries': [], 'omitted_items': 0}
+            data = {'requirement_ids': requirement_ids(state), 'unresolved_requirements': [], 'unchecked_angles': [], 'previous_queries': [], 'omitted_items': 0}
             for key, values in (('unresolved_requirements', unresolved), ('unchecked_angles', unchecked), ('previous_queries', state['asked'][-18:])):
                 for value in values:
                     data[key].append(value)
@@ -152,7 +205,7 @@ def run(state, plan, gather, synthesise, spent, checkpoint=lambda s: None):
                          json.dumps(data))
         step = {'number': len(state['rounds'])+1, 'why': reason, 'questions': [],
                 'new_sources': [], 'new_evidence_count': 0, 'errors': [], 'started_at': time.time(),
-                'target_gaps': unresolved + unchecked}
+                'target_gaps': unresolved + unchecked, 'requirement_ids': requirement_ids(state)}
         state['rounds'].append(step); checkpoint(state)
         try:
             proposed = plan(followup, state['requirements'])
@@ -179,8 +232,21 @@ def run(state, plan, gather, synthesise, spent, checkpoint=lambda s: None):
                 if error: step['errors'].append({'question': q, 'kind': str(error)[:80]})
                 state['findings'][q] = []
                 for d in docs[:2]:
-                    if not d.get('text') or not d.get('url') or d['url'] in seen_urls: continue
+                    if not d.get('text') or not d.get('url'): continue
                     doc = dict(d, text=clipped(d['text'], 1000), excerpt_only=True)
+                    if d['url'] in seen_urls:
+                        # A later question can expose a different section of the same page.
+                        prior = next(x for ds in state['findings'].values() for x in ds if x['url'] == d['url'])
+                        if doc['text'] in prior['text']: continue
+                        combined = prior['text'] + '\n[Separate retrieved excerpt]\n' + doc['text']
+                        if len(combined.encode()) > 2400: continue
+                        delta = len(combined.encode()) - len(prior['text'].encode())
+                        if len(json.dumps(state['findings'], ensure_ascii=False).encode()) + delta > MAX_CONTEXT_BYTES:
+                            state['stop_reason'] = 'context_limit'; break
+                        prior['text'] = combined
+                        step['new_sources'].append(d['url'])
+                        step['new_evidence_count'] += 1
+                        continue
                     trial = dict(state['findings']); trial[q] = trial[q] + [doc]
                     if len(json.dumps(trial, ensure_ascii=False).encode()) > MAX_CONTEXT_BYTES:
                         state['stop_reason'] = 'context_limit'; break
@@ -370,14 +436,21 @@ def live_adapters(state):
         finally:L.call=original_call
     def gather(q):
         # Existing Brave key and quota policy, at most one paid search per question.
+        domains=state.get('primary_domains',[])
+        search_q=('('+' OR '.join('site:'+d for d in domains)+') '+q) if domains else q
         with open(os.devnull,'w') as sink, contextlib.redirect_stdout(sink):
-            urls=D.brave_search(q,max_results=2,caller='research_deep')
+            urls=D.brave_search(search_q,max_results=6,caller='research_deep')
         docs=[]
-        for url in urls:
+        cursor=state.get('seed_cursor',0)
+        seeds=state.get('seed_urls',[])[cursor:cursor+2]
+        state['seed_cursor']=cursor+len(seeds)
+        urls=rank_sources(seeds,urls,domains)
+        for url in urls[:6]:
             try:
                 with D.hard_deadline(30, 'deep_public_fetch'):
                     final,body=public_page(url)
-                if body:docs.append(K.fetched_source(final,relevant_excerpt(body,q)))
+                if body:docs.append(K.fetched_source(final,relevant_excerpt(body,state['question']+' '+q)))
+                if len(docs)>=2:break
             except Exception:continue
         return docs,None if docs else 'no_public_pages_retrieved'
     def synthesise(q,reqs,findings):
@@ -385,7 +458,9 @@ def live_adapters(state):
         concise = ('\nReporting scope: compare at most two concrete approaches. Keep prose '
                    'concise and each comparison cell under 45 words. Cover every hard '
                    'requirement, preserve required sections and citations, and put '
-                   'remaining alternatives or missing evidence in unchecked angles.')
+                   'remaining alternatives or missing evidence in unchecked angles. '
+                   'Copy comparison requirement labels exactly from the supplied hard requirements. '
+                   'Do not add new optional requirements or unrelated comparison rows.')
         # High-effort synthesis needs reasoning headroom on real evidence. The
         # existing admission still checks capacity, estimated cost and truncation.
         original_council=R._council
@@ -411,6 +486,7 @@ def live_adapters(state):
                         import research_support as support
                         raw=state['synthesis_receipts'][-1]['raw']
                         checked=support.verify(raw,findings,q,reqs,state)
+                        remember_checked(state,checked)
                         report=R.render_synthesis(checked,json.dumps(findings))
                     else:
                         raise ValueError('missing draft receipt for source review')
@@ -428,6 +504,7 @@ def live_adapters(state):
                                 'format_valid':True,'quarantined_from':original['sha256'],
                                 'withheld_citations':removed})
                             checked=support.verify(clean,findings,q,reqs,state)
+                            remember_checked(state,checked)
                             return R.render_synthesis(checked,json.dumps(findings))
                     if (str(exc)!='invalid research synthesis citation structure' or attempt
                             or state.get('format_repair_attempts',0)>=2):raise
@@ -468,10 +545,13 @@ def main(argv=None):
     # One process per checkpoint: a resumed run may never race another budget owner.
     checkpoint.parent.mkdir(parents=True,exist_ok=True)
     lock=checkpoint.with_suffix('.lock')
-    try:fd=os.open(lock,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
-    except FileExistsError:raise SystemExit('Research checkpoint already locked; inspect its owner before continuing.')
+    fd=os.open(lock,os.O_CREAT|os.O_RDWR,0o600)
+    try:fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    except BlockingIOError:
+        os.close(fd)
+        raise SystemExit('Research checkpoint already locked; inspect its owner before continuing.')
     try:
-        os.write(fd,str(os.getpid()).encode());os.close(fd)
+        os.ftruncate(fd,0);os.write(fd,str(os.getpid()).encode())
         if args.resume:
             state=json.loads(checkpoint.read_text());approve_extension(state,args.more_rounds)
         save_state(checkpoint,state)
@@ -506,6 +586,6 @@ def main(argv=None):
                           'stop_reason':state['stop_reason'],'estimated_spend_usd':state['estimated_spend_usd'],
                           'continuation':state['continuation']}))
         return 1 if state['stop_reason']=='call_failed' else 0
-    finally:lock.unlink()
+    finally:os.close(fd)  # Kernel releases ownership even after a crash; keep inode stable.
 
 if __name__=='__main__':raise SystemExit(main())

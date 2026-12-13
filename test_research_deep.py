@@ -37,7 +37,7 @@ class DeepTests(unittest.TestCase):
              return_value=({'caps_usd':{'per_session':50}},'test','/tmp/test-ledger')), \
              patch.object(R,'synthesise',side_effect=synth), \
              patch.object(R,'_council',return_value=({},'report')) as council, \
-             patch('research_support.verify',return_value='checked'), \
+             patch('research_support.verify',return_value='{"comparison": []}'), \
              patch.object(R,'render_synthesis',return_value='report'):
             with D.live_adapters(state) as adapters:
                 self.assertEqual(adapters[2](state['question'],state['requirements'],{}),'report')
@@ -76,7 +76,7 @@ class DeepTests(unittest.TestCase):
              patch.object(B,'resolve',return_value=({'caps_usd':{'per_session':50}},'test','/tmp/test-ledger')), \
              patch.object(R,'synthesise',side_effect=synth), \
              patch.object(R,'_council',return_value=({},'raw')), \
-             patch('research_support.verify',return_value='checked'), \
+             patch('research_support.verify',return_value='{"comparison": []}'), \
              patch.object(R,'render_synthesis',return_value='valid report'):
             with D.live_adapters(state) as a:
                 self.assertEqual(a[2]('Public question',['Constraint'],{}),'valid report')
@@ -286,7 +286,9 @@ class DeepTests(unittest.TestCase):
             self.assertEqual(state['stop_reason'],'round_limit');self.assertEqual(len(state['rounds']),2)
             self.assertIn('Question:',report);self.assertIn('https://example.org/',report)
             self.assertEqual(Path(receipt['checkpoint']).stat().st_mode&0o777,0o600)
-            self.assertFalse(Path(receipt['checkpoint']).with_suffix('.lock').exists())
+            import fcntl
+            with Path(receipt['checkpoint']).with_suffix('.lock').open('r+') as lease:
+                fcntl.flock(lease,fcntl.LOCK_EX|fcntl.LOCK_NB)
 
     def test_resume_requires_explicit_extra_rounds(self):
         with self.assertRaises(SystemExit):D.main(['--resume','unused.json','--dry-run'])
