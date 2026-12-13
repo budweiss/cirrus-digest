@@ -89,6 +89,21 @@ def gaps(report):
 
 
 
+def scoped_gaps(state):
+    """Generated caveats must not silently become new user requirements."""
+    rows, angles = gaps(state['report'])
+    if not state['requirements']: return rows, angles
+    unchecked = set()
+    for line in rows:
+        cells=[v.strip() for v in line.split('|')]
+        if len(cells)>=6:
+            unchecked.add(question_key(html.unescape(cells[1]).replace('\\','')))
+    required=[r for r in state['requirements'] if question_key(r) in unchecked]
+    # If an earlier draft omitted/mislabelled the requirement, revisit the original
+    # constraints instead of accepting an invented version-history/adjacent-API task.
+    return ['Required evidence: '+r for r in (required or state['requirements'])], []
+
+
 def comparison_keys(report, status):
     result=set()
     for line in report.splitlines():
@@ -188,7 +203,7 @@ def run(state, plan, gather, synthesise, spent, checkpoint=lambda s: None, round
             state['stop_reason'] = 'search_limit'; break
         if spent() + state['searches'] * SEARCH_USD >= state['budget_usd']:
             state['stop_reason'] = 'budget'; break
-        unresolved, unchecked = gaps(state['report'])
+        unresolved, unchecked = scoped_gaps(state)
         followup = state['question']
         reason = 'Initial questions needed to answer the brief.'
         if state['rounds']:
@@ -349,8 +364,8 @@ def fit_followup(state, question, requirements, max_user_bytes):
     base=state['question']
     if len(user(base).encode()) > max_user_bytes:
         raise PlanningBriefTooLarge('original brief exceeds reviewed planning-call budget')
-    unresolved, unchecked=gaps(state['report'])
-    targets=[]
+    unresolved, unchecked=scoped_gaps(state)
+    targets=list(state['requirements']) if state['requirements'] else []
     for row in unresolved:
         cells=[v.strip() for v in row.split('|')]
         if len(cells)>=6:targets.append(cells[1]+' for '+cells[2])
@@ -463,7 +478,11 @@ def live_adapters(state):
                    'Do not add new optional requirements or unrelated comparison rows. '
                    'For a question about one specific API behavior, assess only that requested '
                    'behavior as one option. Do not add its default or opposite setting as a '
-                   'second option unless the original brief explicitly asks for that comparison.')
+                   'second option unless the original brief explicitly asks for that comparison. '
+                   'Do not expand into historical versions, custom implementations, or adjacent APIs '
+                   'unless a hard requirement asks for them. WHAT I DID NOT CHECK should contain '
+                   'only gaps needed to answer the original brief. Cite only sources that directly '
+                   'establish each claim, not every retrieved version of a page.')
         # High-effort synthesis needs reasoning headroom on real evidence. The
         # existing admission still checks capacity, estimated cost and truncation.
         original_council=R._council

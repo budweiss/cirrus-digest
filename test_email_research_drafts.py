@@ -208,6 +208,13 @@ class DraftTests(unittest.TestCase):
         self.assertIn(result,text)
         self.assertLessEqual(len(result.encode()),1000)
 
+    def test_optional_model_caveats_do_not_expand_original_scope(self):
+        state=D.new_state('Does this API preserve Unicode?',['Preserves Unicode'])
+        state['report']='| Preserves Unicode | API | UNCHECKED | missing |\n## WHAT I DID NOT CHECK\n- Historical releases and custom plugins'
+        rows,angles=D.scoped_gaps(state)
+        self.assertEqual(rows,['Required evidence: Preserves Unicode'])
+        self.assertEqual(angles,[])
+
     def test_source_ranking_and_stable_requirements(self):
         self.assertEqual(D.rank_sources([],['https://blog.test/a','https://sqlite.org/b'],['sqlite.org'])[0],
                          'https://sqlite.org/b')

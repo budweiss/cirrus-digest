@@ -202,7 +202,8 @@ class DeepTests(unittest.TestCase):
     def test_followup_is_driven_by_saved_gaps(self):
         s=D.new_state('Original brief',['Constraint'],rounds=2);calls,a=self.setup_adapters(s);prompts=[]
         def plan(q,r):prompts.append(q);return a[0](q,r)
-        D.run(s,plan,*a[1:]);self.assertIn('What source could establish this?',prompts[1]);self.assertIn('Original brief',prompts[1])
+        D.run(s,plan,*a[1:]);self.assertIn('Required evidence: Constraint',prompts[1]);self.assertIn('Original brief',prompts[1])
+        self.assertNotIn('What source could establish this?',prompts[1])
 
     def test_per_round_fanout_is_bounded(self):
         s=D.new_state('Question?',['Constraint'],rounds=1,questions=3);calls,a=self.setup_adapters(s)
@@ -263,7 +264,7 @@ class DeepTests(unittest.TestCase):
     def test_compaction_preserves_original_brief_and_target_gap(self):
         s=D.new_state('Original public question',['Constraint']);s['report']=UNCHECKED;s['rounds']=[{}]
         fitted=D.fit_followup(s,'Original public question '+('padding '*2000),s['requirements'],600)
-        self.assertIn('Original public question',fitted);self.assertIn('Constraint for Choice',fitted)
+        self.assertIn('Original public question',fitted);self.assertIn('Unresolved: Constraint',fitted)
         self.assertLess(len(fitted.encode()),600)
         self.assertTrue(s['rounds'][-1]['planning_context']['full_evidence_retained_in_checkpoint'])
         s['question']='too long '*200
