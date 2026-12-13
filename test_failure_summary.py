@@ -37,6 +37,18 @@ class Summaries(unittest.TestCase):
                          'financial outcome, cause or certainty beyond the evidence')
         self.assertEqual(fs.category('The quote is not in the source.'), 'missing or inexact evidence quote')
 
+    def test_a_post_index_reference_is_not_an_index_page(self):
+        # S735: the 12-13 Opinion AI findings named posts as "index 2"; all 8 were
+        # labelled index pages, including four that were SKIP-should-be-ACT findings.
+        self.assertEqual(fs.category('The SKIP for index 2 ignores a useful technique for report checks.'),
+                         'useful technique rated SKIP')
+        self.assertEqual(fs.category('Item at index #0: the reason assumes more than the metadata shows.'),
+                         'other')
+        self.assertEqual(fs.category('Trial 3 is an index page called a full article.'),
+                         'index page or snippet treated as full content')
+        self.assertEqual(fs.category('The reason for index 4 treats the teaser as the full article.'),
+                         'index page or snippet treated as full content')
+
     def test_source_trial_wording_is_not_a_tool_claim(self):
         # S554: every stock discovery finding says "Trial N"; all four labelled tool claims were this.
         self.assertEqual(fs.category('Trial 2 is not supported by the evidence.'), 'claim not supported by the evidence')

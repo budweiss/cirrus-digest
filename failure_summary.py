@@ -52,6 +52,9 @@ def category(text):
     # S554: only the capitalised TRIAL is a rating. Stock discovery's reports are
     # about source trials, so "Trial 2" gave every finding this label.
     low = re.sub(r'\bTRIAL\b', 'trial-rating', str(text)).lower()
+    # S735: Opinion AI findings name a post by its "index" field ("index 2"), so every
+    # one was labelled an index page, including SKIP-should-be-ACT findings on 12-13.
+    low = re.sub(r'\bindex\s*#?\s*\d+', 'item', low)
     return next((label for label, pattern in RULES if re.search(pattern, low)), 'other')
 
 
