@@ -144,9 +144,18 @@ def render(posts, items, at, failure=None, coverage=None):
     selected = sorted((x for x in items if x['verdict'] != 'SKIP'),
                       key=lambda x: ('ACT', 'TRIAL', 'LATER').index(x['verdict']))
     label = 'lane DOWN' if failure else '%d candidate%s' % (len(selected), '' if len(selected) == 1 else 's') if selected else 'nothing new'
+    if failure and posts:
+        label = '%d new post%s, not reviewed' % (len(posts), '' if len(posts) == 1 else 's')
     lines = ['# Opinion AI weekly — %s (%s)' % (label, date), '',
              'Checked %s Eastern.' % at.astimezone(NY).strftime('%Y-%m-%d %H:%M')]
-    if failure:
+    if failure and posts:
+        # S735 (Buddy, 12-13): a review that cannot finish still lists the fetched
+        # posts by publisher title and link, with no verdicts or model text.
+        lines += ['The review of these posts could not be completed (%s), so no verdicts are given. '
+                  'They are listed so you can open them.' % failure, '']
+        lines += ['- [%s](%s)' % (re.sub(r'\s+', ' ', p['title']).replace('[', '(').replace(']', ')').strip()
+                                  or p['canonical_url'], p['canonical_url']) for p in posts]
+    elif failure:
         lines += ['The archive or review could not be completed (%s). No findings are being inferred.' % failure]
     elif selected:
         lines += ['', selected[0]['reason'], '']

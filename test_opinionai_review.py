@@ -110,8 +110,35 @@ class OpinionTests(unittest.TestCase):
                 patch.object(r, 'triage', side_effect=ValueError('review_failed')):
             result = r.run(False, Path(tmp))
             self.assertEqual(result['failure'], 'ValueError')
-            self.assertIn('lane DOWN', Path(result['path']).read_text())
+            text = Path(result['path']).read_text()
+            self.assertIn('1 new post, not reviewed', text.splitlines()[0])
+            self.assertIn('- [A local tool](https://opinionai.substack.com/p/example)', text)
+            self.assertNotIn('candidate', text.splitlines()[0])
             self.assertEqual(list(Path(tmp).glob('*.receipt.json')), [])
+
+    def test_failed_review_lists_posts_by_title_and_link_only(self):
+        teaser = dict(POST, title='A [bracketed]\n title', subtitle='SUBTITLE-TEXT',
+                      truncated_body_text='TEASER-TEXT', canonical_url='https://opinionai.substack.com/p/b')
+        untitled = dict(POST, title='', canonical_url='https://opinionai.substack.com/p/c')
+        failure = ValueError('triage_review_failed')
+        failure.attempts = [{'draft': 'DRAFT-TEXT', 'review': {'problems': ['FINDING-TEXT']}}]
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(r, 'fetch_posts', return_value=([teaser, untitled], {})), \
+                patch.object(r, 'triage', side_effect=failure):
+            text = Path(r.run(False, Path(tmp))['path']).read_text()
+        html = r.sender.report_html(text)
+        self.assertIn('<a href="https://opinionai.substack.com/p/b">A (bracketed) title</a>', html)
+        self.assertIn('<a href="https://opinionai.substack.com/p/c">https://opinionai.substack.com/p/c</a>', html)
+        for private in ('SUBTITLE', 'TEASER', 'DRAFT', 'FINDING', 'ACT', 'SKIP', 'LATER', 'TRIAL:'):
+            self.assertNotIn(private, text)
+        self.assertEqual(r.sender.extract_subject(text).split('— ')[1].split(' (')[0], '2 new posts, not reviewed')
+
+    def test_failed_fetch_still_reports_lane_down(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(r, 'fetch_posts', side_effect=ValueError('archive_not_a_list')):
+            text = Path(r.run(False, Path(tmp))['path']).read_text()
+        self.assertIn('lane DOWN', text.splitlines()[0])
+        self.assertNotIn('- [', text)
 
     def test_dispatch_does_not_claim_one_recipient_is_success(self):
         import subprocess
