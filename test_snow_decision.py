@@ -108,6 +108,43 @@ class Decision(unittest.TestCase):
         for fine in ("we will not invent numbers.","we'd welcome the correction.","El Nino will likely peak.","Bill will see it."):
             self.assertEqual(run(full+'\n'+fine+'\nCUMULUS')['email_body'],full+'\n'+fine+'\nCUMULUS',fine)
 
+    def test_a_refused_final_email_is_retried_once_with_the_same_input(self):
+        # S739: the 12-14 renewal's Claude judge kept a member's "which we'll replace with your
+        # real numbers". One retry on the identical reviewed input; only the send gate triggers it.
+        meta=dict(mode='test',members=[],judge='test',degraded=False,reason='fixture')
+        full=f'{s.CHANGE_HEADING}\nSnowfall estimate: unchanged.\nSources: x, published 11-06.'
+        def answer(body):
+            return meta,json.dumps(dict(material_change=True,reason='changed',refresh_md=full,email_subject='update',email_body=body))
+        promise=answer(full+"\nThese are placeholders, which we'll replace with your real numbers.\nCUMULUS")
+        missing=answer(f'{s.CHANGE_HEADING}\nThe estimate held. Published 11-06.\nCUMULUS')
+        clean=answer(full+'\nCUMULUS')
+        def run(*replies):
+            with patch('builtins.open',mock_open(read_data='{}')), patch.object(s,'gather_web',return_value=('fresh synthetic evidence',[])), patch.object(s,'build_prompt',return_value='synthetic prompt'), patch.object(s,'_local_hint',return_value={}), patch.object(s.ensemble,'best_answer',side_effect=list(replies)) as council:
+                return s.decide()[0],council
+        for first in (promise,missing):
+            data,council=run(first,clean)
+            self.assertFalse(s._run_failed(data))
+            self.assertEqual(data['email_body'],full+'\nCUMULUS')
+            self.assertNotIn('retry',data)
+            self.assertEqual(council.call_count,2)
+            self.assertEqual(council.call_args_list[0],council.call_args_list[1])
+            self.assertEqual(council.call_args_list[0].args[:2],(s.SYSTEM,'synthetic prompt'))
+        data,council=run(promise,promise)
+        self.assertTrue(s._run_failed(data))
+        self.assertNotIn('email_body',data)
+        self.assertNotIn('retry',data)
+        self.assertEqual(council.call_count,2)
+        self.assertIn('promises future work',data['reason'])
+        self.assertIn('Retried once',data['reason'])
+        data,council=run(clean)
+        self.assertEqual(council.call_count,1)
+        data,council=run((meta,'not json'))
+        self.assertTrue(s._run_failed(data))
+        self.assertEqual(council.call_count,1)
+        with patch('builtins.open',mock_open(read_data='{}')), patch.object(s,'gather_web',return_value=('fresh synthetic evidence',[])), patch.object(s,'build_prompt',return_value='synthetic prompt'), patch.object(s,'_local_hint',return_value={}), patch.object(s.ensemble,'best_answer',side_effect=RuntimeError('provider down')) as council:
+            self.assertTrue(s._run_failed(s.decide()[0]))
+        self.assertEqual(council.call_count,1)
+
     def test_impersonal_promises_are_held_but_facts_and_requests_pass(self):
         section=f'{s.CHANGE_HEADING}\nSnowfall estimate: unchanged.\nSources: x, published 11-06.'
         def ready(sentence):
