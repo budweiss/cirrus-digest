@@ -211,6 +211,10 @@ CADENCE_H = {
     "telewardenfix":        22,  # S614: CIRRUS 13:15/17:00, independent of desktop
     # S629: Brave Postpaid -> Prepaid switch (brave_plan.py), every 30 min on CIRRUS.
     "braveplan":            2,
+    # S737: two jobs placement found unwatched. Rime (cumulus1 timer :05/:35) also
+    # watches the archive, report and Wisp jobs, so it must not stop unseen.
+    "rimehealth":           2,   # written by a systemd ExecStartPost on cumulus1
+    "aurora":              26,   # CIRRUS user LaunchAgent 06:20 (tools/aurora/daily.py)
 }
 
 # S57 cutover: these client jobs now RUN ON CUMULUS. When summarize() runs on
@@ -248,7 +252,8 @@ REMOTE_JOBS   = {"billsnow", "billnewdev", "billsam", "billsampreflight", "pedag
                  # about, made four rows below the warning.
                  "autoupdatecumulus",                     # S520: read cumulus1 ledger
                  "tailscalehealcumulus",                  # S579, cumulus1 system timer
-                 "accesscheck"}                           # S101, runs on cumulus1
+                 "accesscheck",                           # S101, runs on cumulus1
+                 "rimehealth"}                            # S737, cumulus1 system timer
 REMOTE_HOST   = "buddy@192.168.0.204"                     # cumulus1 over LAN (CIRRUS read-only key)
 REMOTE_STATUS = "cirrus-digest/logs/jobs-status.json"     # ~ on cumulus1
 
@@ -1108,6 +1113,13 @@ def selftest():
                     _by_file.setdefault(f.name, set()).add(k)
     # jobscheck/watchdog-style keys would go here if any were read-only; today
     # every watched job is expected to write its own row.
+    # S737: writers that live in the Cowork tree beside this repo. Verified
+    # wherever that file is present (the dev checkout); a deployed box has no
+    # sibling tools/ folder, so there the declaration stands.
+    _external = {"aurora": here.parent / "tools/aurora/daily.py"}
+    for k, src in _external.items():
+        if not src.exists() or re.search(r"record\(\s*[\"']%s[\"']" % k, src.read_text(errors="ignore")):
+            writers.add(k)
     orphaned = sorted(set(CADENCE_H) - writers)
     # S101: expose the scanned extensions so the selftest can assert the SCOPE,
     # not just today's happy answer. PASS 6 flagged this file as changed without

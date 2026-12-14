@@ -564,6 +564,17 @@ EXEMPT = {
     "tailscalereview": "S580: one-time November 14 review writes a ledger receipt; "
                        "tailscale_heal on C1 watches its timer before due and its "
                        "completion/delivery receipt after due every five minutes",
+    # S737: watched by Rime (tools/llm-archive/rime-health.py, cumulus1 timer
+    # :05/:35, exit 1 fails the unit and Skywarden's heartbeat lists failed
+    # units). Rime itself has a ledger row (rimehealth), so a stopped Rime is
+    # overdue rather than leaving these three blind.
+    "cirrus-llm-archive": "S737: rime-health assess() fails on no receipt for the "
+                          "01:30 run, job unloaded, nonzero exit, malware hold or "
+                          "verified/clean-scan count mismatch",
+    "archive-report": "S737: rime-health check_reporting() fails after 08:45 unless "
+                      "status.json has today's date, verified, sent and no alert",
+    "wisp": "S737: rime-health check_reporting() fails from 01:25 if "
+            "wisp-discovery.json was not modified today (freshness only, not content)",
     "jobscheck":  "IS the overdue checker -- it reads the ledger, so watching "
                   "itself in the ledger would be circular",
     "watchdog":   "the liveness watchdog itself; its own failure surfaces via "
