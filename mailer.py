@@ -185,6 +185,13 @@ def send(from_email, password, to, subject, body, cc=None, html=None,
             for a in _as_list(attachments):
                 log(f"  Attachment: {Path(a).name}")
         return True
+    # S737: `delivered` turns True the moment sendmail returns, i.e. the
+    # server has taken the message. Nothing after that point may report the
+    # send as failed: callers that retry on False (or on an exception) would
+    # send a duplicate to people who already have it. Two such cases existed:
+    # a partial recipient refusal (S417 raised it on purpose) and a non-221
+    # QUIT reply, which `with smtplib.SMTP` raises from __exit__.
+    delivered = False
     try:
         with smtplib.SMTP(SMTP_SERVER, SMTP_PORT, timeout=SMTP_TIMEOUT) as s:
             s.ehlo()
@@ -192,31 +199,39 @@ def send(from_email, password, to, subject, body, cc=None, html=None,
             s.ehlo()
             s.login(from_email, password)
             refused = s.sendmail(from_email, recipients, msg.as_string())
-            if refused:
-                # SMTP may accept one recipient while refusing another. Returning
-                # True here falsely confirmed delivery to every requested address.
-                raise smtplib.SMTPRecipientsRefused(refused)
-        # AFTER the send, and non-raising by construction: bookkeeping must
-        # never turn into a client-visible failure, and must never make a
-        # delivered mail look undelivered.
-        if watch_promises:
-            try:
-                who, proj = (client, project) if client else resolve_client(to, project)
-                if who:
-                    import report_inventory
-                    report_inventory.record_outbound(body, creds or {}, client=who,
-                                          subject=subject, project=proj,
-                                          message_id=message_id, log=log)
-            except Exception:
-                pass
-        return True
+            delivered = True
+            if refused and log:
+                # SMTP may accept one recipient while refusing another. Name
+                # the refused ones in the log; do not claim they got it, and do
+                # not fail the send, which would re-send to the accepted ones.
+                accepted = [r for r in recipients if r not in refused]
+                log(f"mail send PARTIAL: delivered to {', '.join(accepted)}; "
+                    f"REFUSED by the server: {', '.join(refused)}")
     except Exception as e:
+        if not delivered:
+            if log:
+                log(f"mail send FAILED to {', '.join(recipients)}: "
+                    f"{type(e).__name__}: {e}")
+            if on_error == "raise":
+                raise
+            return False
         if log:
-            log(f"mail send FAILED to {', '.join(recipients)}: "
-                f"{type(e).__name__}: {e}")
-        if on_error == "raise":
-            raise
-        return False
+            log(f"mail delivered; closing the connection then errored "
+                f"(ignored): {type(e).__name__}")
+    # AFTER the send, and non-raising by construction: bookkeeping must
+    # never turn into a client-visible failure, and must never make a
+    # delivered mail look undelivered.
+    if watch_promises:
+        try:
+            who, proj = (client, project) if client else resolve_client(to, project)
+            if who:
+                import report_inventory
+                report_inventory.record_outbound(body, creds or {}, client=who,
+                                      subject=subject, project=proj,
+                                      message_id=message_id, log=log)
+        except Exception:
+            pass
+    return True
 
 
 def selftest() -> int:
