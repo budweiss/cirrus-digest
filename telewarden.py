@@ -738,6 +738,30 @@ def verify(cases, now):
                                  "note": "no recurrence since the fix"})
 
 
+def reconciliation_snapshots():
+    """Only fixed ledger names and success timestamps leave either owned host."""
+    from telewarden_reconcile import LEDGER
+    result = {}
+    try:
+        ledger = json.loads((Path(__file__).resolve().parent / 'logs/jobs-status.json').read_text())
+        result['cirrus'] = {k: {f: ledger[k].get(f) for f in ('ok', 'last_run')}
+                            for k in LEDGER if k in ledger}
+    except (OSError, ValueError, TypeError):
+        pass  # unreadable evidence cannot close a case
+    script = ("import json; from pathlib import Path; "
+              "d=json.loads((Path.home()/'cirrus-digest/logs/jobs-status.json').read_text()); "
+              "print(json.dumps({k:{f:d[k].get(f) for f in ('ok','last_run')} "
+              "for k in " + repr(sorted(LEDGER)) + " if k in d}))")
+    try:
+        r = subprocess.run(SSH + [C1, 'python3 -'], input=script,
+                           capture_output=True, text=True, timeout=20)
+        if r.returncode == 0:
+            result['cumulus1'] = json.loads(r.stdout)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        pass
+    return result
+
+
 # ── one pass ─────────────────────────────────────────────────────────────────
 def run_pass(readers=None, now=None, send=None, record=None, clients=None):
     """readers: {source: fn(cursor) -> rows}; clients: fn() -> client traces (S696).
@@ -802,6 +826,9 @@ def run_pass(readers=None, now=None, send=None, record=None, clients=None):
             cursors[src] = advance(cur, fresh)
         if production or clients is not None:
             client_waits(cases, (clients or read_client_traces)(), now, notices)
+        if production:
+            from telewarden_reconcile import apply
+            apply(cases, reconciliation_snapshots(), now, _epoch, held=session_held)
         verify(cases, now)
         retire_quiet(cases, now)
         _append("events.jsonl", events)
@@ -1111,6 +1138,11 @@ def brief_lines(now=None):
         lines.append(f"• Needs you ({len(needs)}): {names(needs)}")
         att.append(f"Telewarden: {len(needs)} decision(s) need you")
     busy = [c for c in vals if c["status"] in OPEN + ("fixing",)]
+    from telewarden_reconcile import active as workflow_active
+    routed = [c for c in busy if workflow_active(c, now)]
+    if routed:
+        lines.append(f"• Existing renewal workflow following up ({len(routed)}); no duplicate runs: {names(routed)}")
+    busy = [c for c in busy if not workflow_active(c, now)]
     waiting = sorted((c for c in busy if waiting_for_session(c)), key=lambda c: -c["last"])
     held = sorted((c for c in busy if session_held(c)), key=lambda c: -c["last"])
     busy = [c for c in busy if not waiting_for_session(c) and not session_held(c)]

@@ -257,6 +257,12 @@ STILL_HAPPENING_H = 24
 
 def scope_outcome(case, now):
     """-> (status, note) for an open case outside the repair scope; None = keep waiting."""
+    from telewarden_reconcile import active
+    if active(case, now):
+        return None
+    route = case.get('workflow', {})
+    if route and route.get('state') in ('stale', 'overdue'):
+        return 'needs-buddy', 'Existing renewal workflow needs review: ' + route['state']
     reason = protected_reason(case)
     if reason or case.get('job') in IMMEDIATE_JOBS:
         return 'needs-buddy', 'CIRRUS repair worker could not safely correct this case: ' + (
