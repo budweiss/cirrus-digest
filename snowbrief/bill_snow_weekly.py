@@ -356,22 +356,25 @@ def decide():
                 "reason": "no web sources retrieved this run; not sending on stale data.",
                 "urls": urls}, urls
     prompt = build_prompt(web_block, urls)
-    data, urls = _council(prompt, creds, budget_session, urls)
-    if data.pop("retry", False):
+    refused = []
+    data, urls = _council(prompt, creds, budget_session, urls, refused)
+    if refused:
         # S739 (Buddy, 12-14: "add the retry now so it can't recur"): the final email
         # failed the send gate (a promise of future work, or a missing required line).
-        # Ask once more with the identical reviewed system prompt and input, so the
+        # Ask once more with the identical reviewed system prompt and task input, so the
         # qualified contract is unchanged. A second refusal still fails the run, and
-        # the Monday 11:00 catch-up reruns it.
+        # the Monday 11:00 catch-up reruns it. The signal is this list, never a field
+        # the model could write into its own reply.
         print(f"[retry] {data['reason']} Asking the council once more with the same input.")
-        data, urls = _council(prompt, creds, budget_session, urls)
-        if data.pop("retry", False):
+        data, urls = _council(prompt, creds, budget_session, urls, refused)
+        if len(refused) > 1:
             data["reason"] += " Retried once with the same input."
     return data, urls
 
 
-def _council(prompt, creds, budget_session, urls):
-    """One council call on the reviewed input, parsed and gated for Bill."""
+def _council(prompt, creds, budget_session, urls, refused):
+    """One council call on the reviewed input, parsed and gated for Bill.
+    A send-gate refusal is also appended to `refused`, so decide() can retry it."""
     try:
         # S57: council cross-check + Claude synthesis when dev_escalation.mode=council;
         # gracefully degrades to the prior single/failover escalate() otherwise. The
@@ -443,8 +446,8 @@ def _council(prompt, creds, budget_session, urls):
         if not ready_for_bill(data):
             why = ("final email promises future work" if PROMISE.search(data["email_body"])
                    else "final answer lacks the snowfall estimate or sources line")
-            return {"material_change": False, "error": True, "retry": True,
-                    "reason": why + "; not sending."}, urls
+            refused.append(why)
+            return {"material_change": False, "error": True, "reason": why + "; not sending."}, urls
     # Clean model decision — NOT an error, even if the reason prose happens to
     # contain a word like "failed"/"parse". error stays falsy on this path.
     data["urls"] = urls
