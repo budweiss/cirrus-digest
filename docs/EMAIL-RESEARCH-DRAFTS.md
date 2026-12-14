@@ -112,3 +112,50 @@ and the entire source checker again, including source authority, exact witnesses
 neutral requirement checks and independent witness review. Failure retains the
 previous checked result. Original and derived drafts, removed citations and
 both check results remain auditable. No extra paid drafting call is introduced.
+
+## Incoming private-email pilot (S735)
+
+Buddy authorized a controlled incoming-email pilot on December 13, 2026, with
+all private contents local and all outputs draft-only. The separate
+`email_local_pilot.py` runs on **CUMULUS1 only**, through the existing poll hook.
+Its host-local `local_pilot` config enables at most three new eligible held
+requests over at most 48 hours. CIRRUS remains observation-only. There is no new
+timer or service. The public worker's `run_approved` remains false.
+
+This first private stage drafts against locally stored request/history evidence;
+it does not issue web searches or run the public ten-round research adapter.
+Missing external evidence is held for review. The ten-round public worker still
+requires a separately approved public packet; no model may declare an email safe
+for cloud use. This is deliberately narrower than full private web research.
+
+The model route is CUMULUS1's qualified GPT-OSS:120B through its existing local
+compatibility service (127.0.0.1:8000) to native Ollama (127.0.0.1:11434). Before
+inference the worker verifies both owning processes, pins the reviewed gateway
+code, restricts the provider/model, and uses the unchanged capability admission.
+A child-process network guard allows only the local compatibility endpoint.
+There is no cloud fallback, search, mailer, model action tool, or send promotion.
+The gateway review established fixed native local forwarding and metadata-only
+telemetry. No private bodies are returned to cloud orchestration.
+
+Draft state lives under `data/email-research-drafts/local-pilot/<opaque ID>/`,
+0700 directories and 0600 files. The source conversation's state, answer and
+send receipts remain unchanged. The original request identity and durable
+attempt ledger are reused; prior attempts, uncertain work and human-review
+holds are not reset. Each new request retains the shared six-call/600-second
+ceiling (the local workflow normally needs two to four calls). Every model call
+rechecks pilot activation and source eligibility. Crashes, expiry, duplicates,
+source changes and the three-request ceiling stop further work. Reservations
+and interrupted receipts remain, even after disabling or re-enabling the pilot.
+
+`last-local-pilot.json` is metadata-only: status, timestamp, local privacy and
+send-disabled flags. Drafts and private review state must be inspected on the
+owning machine. Disable by setting `local_pilot.enabled` false; no restart is
+needed. Expiration disables future starts automatically. Preserve the ledger.
+
+Qualification: 245 combined regression tests passed on the MacBook. On
+CUMULUS1 two synthetic real-route cases passed: a supplied meeting note produced
+a checked draft, and an unsupported temperature question held for evidence.
+Both used two local GPT-OSS calls, no cloud calls, and left live state unchanged.
+Receipts are local at `~/model-evaluation/s735-private-email-pilot/`.
+No real request was present at the initial scan; that is not a real-email success
+claim. Review actual pilot outcomes before extending its duration or scope.

@@ -374,12 +374,19 @@ def main(argv=None):
                      'mode':'draft-only','send_allowed':False,'status':'ok'})
         if args.command=='work' or (args.command=='tick' and cfg.get('run_approved') is True):
             work(args.root,cfg)
+        if args.command=='tick' and cfg.get('local_pilot',{}).get('enabled') is True:
+            import email_local_pilot
+            result=email_local_pilot.tick(args.root,cfg)
+            deep.save_state(Path(args.root)/DIRECTORY/'last-local-pilot.json',
+                {'observed_at':time.time(),'status':result,'privacy':'LOCAL_ONLY','send_allowed':False})
     except BlockingIOError:
         print(json.dumps({'status':'busy','send_allowed':False}));return
     except Exception as exc:
         receipt={'observed_at':time.time(),'status':'failed','error_type':type(exc).__name__,
                  'mode':'draft-only','send_allowed':False}
         deep.save_state(Path(args.root)/DIRECTORY/'last-scan.json',receipt)
+        if cfg.get('local_pilot',{}).get('enabled') is True:
+            deep.save_state(Path(args.root)/DIRECTORY/'last-local-pilot.json',dict(receipt,privacy='LOCAL_ONLY'))
         print(json.dumps(receipt));return 2
     counts={}
     for p in (args.root/DIRECTORY).glob('*/job.json'):
