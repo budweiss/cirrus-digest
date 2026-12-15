@@ -402,7 +402,7 @@ def record(name, ok, note=""):
         if lock is not None:
             try:
                 lock.close()
-            except Exception:
+            except OSError:                # S740: only what a real close can raise
                 pass
 
 
@@ -648,6 +648,21 @@ def _selftest_record(ck):
            len(locks) == 1 and locks[0].closed)
         for handle in locks:
             handle.close()
+        # S740: a lock file that cannot be opened leaves lock None. record() must still
+        # write the row and must not raise (it once survived a probe that closed None).
+        def _test_lock_refused(path, *args, **kwargs):
+            if str(path) == str(g["STATUS_PATH"]) + _LOCK_SUFFIX:
+                raise PermissionError("fictional: lock file refused")
+            return real_open(path, *args, **kwargs)
+        try:
+            with patch("builtins.open", _test_lock_refused):
+                record("lock_refused", False, "fictional test")
+            raised = None
+        except Exception as e:
+            raised = e
+        ck("record: with no lock it still writes the row and never raises",
+           raised is None
+           and _j.loads(g["STATUS_PATH"].read_text()).get("lock_refused", {}).get("ok") is False)
         three = {j: {"last_run": "x", "epoch": 1, "ok": True, "note": ""}
                  for j in ("accesscheck", "alopeciacollect", "hoaleads")}
 
