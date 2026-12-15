@@ -143,6 +143,42 @@ class RoutingTests(unittest.TestCase):
             lp.call('anthropic','s','u',self.creds,privacy='LOCAL_ONLY')
         self.assertIsNone(lp.last_model())
 
+    def rows(self):
+        return [json.loads(l) for l in self.audit.read_text().splitlines()] if self.audit.exists() else []
+
+    def test_unprofiled_cloud_call_is_audited_and_still_allowed(self):
+        # S750 phase 2 fix 4: measure, never block.
+        out = lp.call('anthropic', 'sensitive-system', 'sensitive-user', self.creds,
+                      task='no-such-profile:s750')
+        self.assertEqual(out, 'valid')
+        rows = [r for r in self.rows() if r['event'] == 'unprofiled_cloud']
+        self.assertEqual(len(rows), 1)
+        self.assertEqual((rows[0]['task'], rows[0]['provider'], rows[0]['profile']),
+                         ('no-such-profile:s750', 'anthropic', None))
+        self.assertNotIn('sensitive', self.audit.read_text())
+        self.assertNotIn('fixture', self.audit.read_text())
+
+    def test_unprofiled_call_stays_allowed_past_the_caps(self):
+        # The fixture caps are $1; an unprofiled call is measured, not capped.
+        self.ledger.write_text(json.dumps({'ts': '2099-01-01', 'session_id': 'x', 'cost': 999}) + '\n')
+        p = routing.authorize('anthropic', 'no-such-profile', self.creds, 's', 'u', 10**6)
+        self.assertIsNone(p['profile'])
+
+    def test_unprofiled_audit_failure_never_blocks(self):
+        with patch.object(routing, 'AUDIT_PATH', self.root / 'file-not-dir' / 'a.jsonl'):
+            (self.root / 'file-not-dir').write_text('x')
+            self.assertEqual(lp.call('anthropic', 's', 'u', self.creds, task='no-such-profile'), 'valid')
+
+    def test_local_and_profiled_calls_write_no_unprofiled_row(self):
+        lp.call('ollama', 's', 'u', self.creds, task='no-such-profile')
+        lp.call('anthropic', 's', 'u', self.creds, task='halftime_catalogue')
+        self.assertEqual([r for r in self.rows() if r['event'] == 'unprofiled_cloud'], [])
+
+    def test_recording_switch_keeps_test_calls_out_of_the_audit(self):
+        with lp.recording(False):
+            lp.call('anthropic', 's', 'u', self.creds, task='no-such-profile')
+        self.assertEqual([r for r in self.rows() if r['event'] == 'unprofiled_cloud'], [])
+
     def test_audit_contains_no_prompt(self):
         lp.call('anthropic','sensitive-system','sensitive-user',self.creds,task='halftime_catalogue')
         data=self.audit.read_text()

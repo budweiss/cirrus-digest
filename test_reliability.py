@@ -16,6 +16,17 @@ import runtime_config
 
 
 class ReliabilityTests(unittest.TestCase):
+    def setUp(self):
+        # S750: an unprofiled cloud call now writes a routing audit row. Some
+        # tests here stub the ledger writer or turn recording on, so point the
+        # audit at a temp file: no stub call may reach logs/llm-routing.jsonl.
+        import llm_routing
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        p = patch.object(llm_routing, 'AUDIT_PATH', Path(tmp.name) / 'audit.jsonl')
+        p.start()
+        self.addCleanup(p.stop)
+
     def test_linux_rejects_mac_paths(self):
         with self.assertRaises(ValueError):
             runtime_config.validate({'digest': {'output_dir': '/Users/x', 'log_dir': '/tmp/log'}}, 'Linux')
@@ -54,6 +65,13 @@ class ReliabilityTests(unittest.TestCase):
             self.assertEqual(len(rows), 1)
             self.assertEqual(rows[0]['cost'], .3542)
             from alopecia_agent import budget
+            self.assertEqual(budget.spent_this_month(creds), .3542)
+            # S750: an SDK row is filed under its own task, so another agent's
+            # cost (Bill's client research) never counts against this cap.
+            llm_budget.record_sdk_cost(creds, 7.5, task='client-research-agent:bill', run_id='test-bill')
+            rows = [json.loads(l) for l in ledger.read_text().splitlines()]
+            self.assertEqual([r['session_id'] for r in rows],
+                             ['alopecia-agent:coordinator', 'client-research-agent:bill'])
             self.assertEqual(budget.spent_this_month(creds), .3542)
             ledger.write_text('{corrupt\n')
             self.assertFalse(budget.allow(1, creds)[0])

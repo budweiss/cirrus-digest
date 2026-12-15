@@ -9,6 +9,12 @@ already isolates this agent's spend from everything else in the same file
 with no new plumbing.
 
 MONTHLY_CAP_USD is Buddy's number: $50/month since 2026-11-30 (S703).
+
+S750: rows count by TASK (this agent's own task or a sub-task of it), not
+by session_id. Until S750 every SDK cost row, whoever made it, was written
+with session_id "alopecia-agent", so Bill's client research ($21.16 of the
+$32.41 counted for December 1-15) and the immaculate agent ate this cap. A
+row with no task at all still counts by session_id, as before.
 """
 import json
 import sys
@@ -44,9 +50,17 @@ def spent_this_month(creds=None) -> float:
     total = 0.0
     for row in llm_budget._read_ledger(ledger_path):
         ts = str(row.get("ts", ""))
-        if (row.get("session_id") == TASK or str(row.get("task", "")).startswith(TASK + ":")) and ts.startswith(month):
+        if _is_own(row) and ts.startswith(month):
             total += float(row.get("cost", 0.0))
     return total
+
+
+def _is_own(row) -> bool:
+    """This agent's spend: its task or a sub-task; a task-less row by session."""
+    task = str(row.get("task") or "")
+    if task:
+        return task == TASK or task.startswith(TASK + ":")
+    return row.get("session_id") == TASK
 
 
 def allow(est_cost_usd: float = 0.0, creds=None) -> tuple:
@@ -103,6 +117,12 @@ def selftest():
             f.write(json.dumps({
                 "ts": f"{this_month}-05T12:00:00", "session_id": "business_idea_scan",
                 "cost": 999.00,
+            }) + "\n")
+            # S750: another job's SDK row mislabelled session_id=alopecia-agent
+            # (every SDK row was, before S750) must not count either.
+            f.write(json.dumps({
+                "ts": f"{this_month}-05T12:00:00", "session_id": TASK,
+                "task": "client-research-agent:bill", "cost": 999.00,
             }) + "\n")
             # Last month's spend (any amount) must not count against THIS month.
             f.write(json.dumps({

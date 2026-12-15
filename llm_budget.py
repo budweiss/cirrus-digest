@@ -310,6 +310,13 @@ def record_call(creds, provider, model, in_chars, out_chars, *, task="",
 def record_sdk_cost(creds, cost, *, task, run_id, model="sonnet", app_dir=None, ts=None, cost_basis="sdk_reported"):
     """Idempotent SDK coordinator cost; separate from tool/provider calls.
 
+    S750: the row's session_id is its task, as record_call() does when no
+    session is given. It was hard-coded to "alopecia-agent" for every SDK
+    caller, so Bill's client research and the immaculate agent counted
+    against the alopecia agent's monthly cap and its routing session total.
+    Rows written before S750 keep the old label; alopecia_agent/budget.py
+    now counts by task.
+
     Lock across dedup and append. An unreadable ledger blocks recording instead
     of resetting history or silently presenting zero spend.
     """
@@ -330,7 +337,7 @@ def record_sdk_cost(creds, cost, *, task, run_id, model="sonnet", app_dir=None, 
             if row.get("event_id") == run_id:
                 return row
         row = {"ts": ts or datetime.now(timezone.utc).isoformat(timespec="seconds"),
-               "event_id": run_id, "box": box, "session_id": "alopecia-agent",
+               "event_id": run_id, "box": box, "session_id": task,
                "task": task, "provider": "anthropic-sdk", "model": model,
                "cost": value, "cost_basis": cost_basis, "usage_basis": "sdk_session",
                "unit": "agent_run"}

@@ -6,6 +6,7 @@ clients outside llm_providers are not governed by this module.
 import json
 import math
 import re
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -66,11 +67,31 @@ def audit(task, provider, event, profile, **extra):
         f.write(json.dumps(row, sort_keys=True)+'\n')
 
 
+def _audit_unprofiled(task, provider, p):
+    """S750 (phase 2 fix 4): measure before enforcing. A cloud call whose task
+    has no profile skips every budget check below; write one audit row (task
+    and provider, no prompt, no cost) so a week of rows shows who they are
+    before anyone proposes a cap. It never blocks the call. It honours the
+    test suites' llm_providers recording switch (S133/T77), so a suite that
+    keeps stub calls out of the live ledger keeps them out of this log too."""
+    lp = sys.modules.get('llm_providers')
+    if lp is not None and getattr(lp, '_RECORDING', True) is False:
+        return
+    try:
+        audit(task, provider, 'unprofiled_cloud', p)
+    except OSError as exc:
+        print(f'llm_routing: unprofiled_cloud audit not written ({type(exc).__name__})',
+              file=sys.stderr)
+
+
 def authorize(provider, task, creds, system, user, max_tokens, privacy=None, session_id=None):
     p = policy(task, creds, privacy)
     if provider not in LOCAL and p['privacy'] == 'LOCAL_ONLY':
         raise RoutingError('cloud blocked by LOCAL_ONLY policy')
-    if not p.get('profile') or provider in LOCAL:
+    if provider in LOCAL:
+        return p
+    if not p.get('profile'):
+        _audit_unprofiled(task, provider, p)
         return p
     if provider not in p['cloud_order']:
         raise RoutingError('provider not approved for workload')
