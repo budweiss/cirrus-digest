@@ -48,6 +48,10 @@ class Decision(unittest.TestCase):
         self.assertIn('newly published corridor seasonal snowfall forecast',prompt)
         self.assertIn('published before the baseline',prompt)
         self.assertIn('figures the baseline does not\nalready report',prompt)
+        # S739: an in-range forecast is not material even if unreported, and an undated source is never this week's
+        self.assertIn("fall inside the baseline's central estimate does not meaningfully\ndiffer",prompt)
+        self.assertIn('clearly outside that central estimate does differ',prompt)
+        self.assertIn('no date shown still counts as evidence; just\nnever describe it as this week',prompt)
         for words in [s.CHANGE_HEADING,'publish date not shown','never guess a date',"line starting 'Snowfall estimate:'","line starting 'Sources:'","never present last week's facts as new",
                       'directional estimate','placeholders pending',"You NEVER fabricate numbers",'never blend sources into a new range','what happens when Bill replies','exact node signature']:
             self.assertIn(words,s.SYSTEM)
@@ -147,6 +151,27 @@ class Decision(unittest.TestCase):
         with patch('builtins.open',mock_open(read_data='{}')), patch.object(s,'gather_web',return_value=('fresh synthetic evidence',[])), patch.object(s,'build_prompt',return_value='synthetic prompt'), patch.object(s,'_local_hint',return_value={}), patch.object(s.ensemble,'best_answer',side_effect=RuntimeError('provider down')) as council:
             self.assertTrue(s._run_failed(s.decide()[0]))
         self.assertEqual(council.call_count,1)
+
+    def test_sources_carry_their_page_date_and_each_run_keeps_its_evidence(self):
+        # S739: FOX29's 12-01 forecast reached the models with no date, and a judge called it
+        # "published this week". The page's own metadata date now heads each source's text.
+        import tempfile,pathlib
+        self.assertEqual(s.dated('<script>{"datePublished":"2026-12-01T18:07:55-05:00"}</script>'),'published 2026-12-01')
+        self.assertEqual(s.dated('<meta content="2026-11-05T10:00Z" property="article:published_time">'),'published 2026-11-05')
+        for html in ['','<meta name="date" content="2026-12-14">','<meta property="article:published_time" content="soon">']:
+            self.assertEqual(s.dated(html),'no publish date',html)
+        tools=(lambda q,max_results=6:['https://a.example/x','https://b.example/y'],
+               lambda u:('readable text '*40,), lambda u:True)
+        pages={'https://a.example/x':'<meta property="article:published_time" content="2026-12-01T00:00Z">'}
+        with tempfile.TemporaryDirectory() as td, \
+             patch.object(s,'OUT',pathlib.Path(td)), patch.object(s,'page_html',side_effect=lambda u:pages.get(u,'')):
+            block,urls=s.gather_web(tools)
+            saved=list((pathlib.Path(td)/'evidence').glob('*.md'))
+            self.assertEqual(len(saved),1)
+            self.assertEqual(saved[0].read_text(),block)
+        self.assertEqual(urls,['https://a.example/x','https://b.example/y'])
+        self.assertIn('--- SOURCE 1: https://a.example/x ---\n[page metadata: published 2026-12-01]\nreadable',block)
+        self.assertIn('--- SOURCE 2: https://b.example/y ---\n[page metadata: no publish date]\nreadable',block)
 
     def test_impersonal_promises_are_held_but_facts_and_requests_pass(self):
         section=f'{s.CHANGE_HEADING}\nSnowfall estimate: unchanged.\nSources: x, published 11-06.'

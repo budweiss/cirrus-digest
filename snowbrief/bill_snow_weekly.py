@@ -131,10 +131,14 @@ def select_sources(queries, search, fetch, limit=6):
     return fetched
 
 
-def gather_web():
-    """Return (sources_block, url_list). Empty on any failure (=> fail-safe)."""
+def gather_web(tools=None):
+    """Return (sources_block, url_list). Empty on any failure (=> fail-safe).
+    `tools` = (search_web, fetch_article_content, is_article_url), for tests."""
     try:
-        from cirrus_daily import search_web, fetch_article_content, is_article_url
+        if tools is None:
+            from cirrus_daily import search_web, fetch_article_content, is_article_url
+        else:
+            search_web, fetch_article_content, is_article_url = tools
     except Exception as e:
         print("web tools import failed:", e)
         return "", []
@@ -146,9 +150,54 @@ def gather_web():
             return ""
 
     fetched = select_sources(QUERIES, search_web, fetch)
-    block = "\n\n".join(f"--- SOURCE {i}: {u} ---\n{c}"
+    # S739: article text often carries no date, so a judge called FOX29's 12-01 forecast
+    # "published this week". Each chosen source now carries its page's metadata date.
+    block = "\n\n".join(f"--- SOURCE {i}: {u} ---\n[page metadata: {dated(page_html(u))}]\n{c}"
                         for i, (u, c) in enumerate(fetched, 1))
+    save_evidence(block)
     return block, [u for u, _ in fetched]
+
+
+_JSONLD_DATE = re.compile(r'"datePublished"\s*:\s*"(\d{4}-\d{2}-\d{2})')
+_META_TAG = re.compile(r"<meta\b[^>]*>", re.I)
+_META_ATTR = re.compile(r'([\w:.-]+)\s*=\s*["\']([^"\']*)["\']')
+_PUBLISHED_KEYS = {"article:published_time", "datepublished", "pubdate", "publish-date",
+                   "parsely-pub-date", "og:published_time"}
+
+
+def dated(html):
+    """'published YYYY-MM-DD' from the page's own metadata, else 'no publish date'."""
+    found = _JSONLD_DATE.search(html or "")
+    if found:
+        return "published " + found.group(1)
+    for tag in _META_TAG.findall(html or ""):
+        attrs = {k.lower(): v for k, v in _META_ATTR.findall(tag)}
+        key = (attrs.get("property") or attrs.get("name") or attrs.get("itemprop") or "").lower()
+        day = re.match(r"\d{4}-\d{2}-\d{2}", attrs.get("content", ""))
+        if key in _PUBLISHED_KEYS and day:
+            return "published " + day.group(0)
+    return "no publish date"
+
+
+def page_html(url):
+    """The page's HTML (first 2 MB), or "" on any failure."""
+    import urllib.request
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return r.read(2_000_000).decode("utf-8", "replace")
+    except Exception:
+        return ""
+
+
+def save_evidence(block):
+    """S739: keep what each live or dry run read, so a verdict can be checked later."""
+    try:
+        folder = OUT / "evidence"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"{datetime.now():%Y-%m-%d-%H%M%S}.md").write_text(block or "(no sources)\n")
+    except Exception as e:
+        print(f"WARNING: evidence not saved ({type(e).__name__})")
 
 
 SYSTEM = (
@@ -217,6 +266,12 @@ probability, or an imminent significant corridor storm. Essentially-the-same num
 = NOT material. A source published before the baseline's date is not new evidence, unless
 it is a published corridor seasonal snowfall forecast whose figures the baseline does not
 already report; then give its date and do not call it new this week.
+A forecast whose figures fall inside the baseline's central estimate does not meaningfully
+differ, even if the baseline never reported it: NOT material; mention it only in reason.
+A forecast clearly outside that central estimate does differ, even if it lands inside a
+wider scenario band. In what you write, call a source new or this week's only when its
+published date shows that. A source with no date shown still counts as evidence; just
+never describe it as this week's.
 
 === CURRENT BASELINE OUTLOOK (what Bill last saw) ===
 {baseline}
