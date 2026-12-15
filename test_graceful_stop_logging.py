@@ -44,6 +44,15 @@ esac''',
                     self.assertTrue(command.startswith('/usr/local/bin/cowork-change --by graceful-stop --why '),command)
                     self.assertIn('before a planned reboot',command)
 
+    def test_cirrus_reboot_dispatch_uses_the_logger(self):
+        import shlex
+        source=Path(__file__).with_name('scheduled_reboot_once.sh').read_text()
+        calls=[shlex.split(line) for line in source.splitlines()
+               if line.strip().startswith(('/sbin/shutdown', '/usr/local/bin/cowork-change'))]
+        self.assertEqual(len(calls),1)
+        self.assertEqual(calls[0][0],'/usr/local/bin/cowork-change')
+        self.assertEqual(calls[0][calls[0].index('--')+1:],['/sbin/shutdown','-r','now'])
+
     def test_dry_run_changes_nothing(self):
         for platform in ('Linux','Darwin'):
             result,calls=self.run_script(platform,True)

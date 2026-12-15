@@ -80,7 +80,7 @@ fi
 
 log "rebooting now"
 sync
-/sbin/shutdown -r now
+/usr/local/bin/cowork-change --by scheduled-reboot --why "Scheduled CIRRUS reboot after graceful service stops" -- /sbin/shutdown -r now
 SHUT_RC=$?
 [ "$SHUT_RC" -ne 0 ] && log "!! /sbin/shutdown returned $SHUT_RC — reboot NOT initiated"
 
