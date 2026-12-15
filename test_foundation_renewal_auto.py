@@ -525,6 +525,287 @@ class RenewalAutoTest(unittest.TestCase):
         self.assertEqual(details[0]["verdicts"], ["unsure", "unsure"])
         self.assertEqual(details[0]["status"], "evidence_review_pending")
 
+    def set_answer(self, response=None, prior=None, route=None, validated=True):
+        """S750: rewrite the synthetic packet's route, NEW and approved PRIOR."""
+        for name in ('decisions.json', 'manifest-cumulus.json', 'run-anthropic.json', 'review-priors.json'):
+            p = self.path / name
+            data = json.loads(p.read_text())
+            for row in (data['records'] if name == 'decisions.json' else data):
+                if route:
+                    row['route'] = route
+                if name == 'run-anthropic.json' and response is not None:
+                    row['response'] = response
+                if name == 'review-priors.json' and prior is not None:
+                    row['prior'] = prior
+            p.write_text(json.dumps(data))
+        if route:
+            p = self.path / 'PACKET.txt'
+            p.write_text(p.read_text().replace('foundation:test', route))
+            config = {'evaluations': [self.record]}
+            if validated:
+                config['validate_task_output'] = True
+            self.registry = {'projects': {route: config}}
+
+    def test_answer_identical_to_approved_prior_is_still_reviewed(self):
+        # S750 measured skipping these: it renewed a confirmed defect (a fenced
+        # programme answer identical to its approved prior), so they stay reviewed.
+        self.set_answer(response="answer", prior="answer")
+        calls = []
+        approved, _, held, details = auto.review_packet(self.path, self.registry,
+            time.time() + 72 * 3600, lambda rule, case, objection=None: calls.append(rule) or {
+                "verdict": "fail", "issue_type": "instruction_failure", "reason": "code fence banned"})
+        self.assertEqual((len(approved), len(calls)), (0, 2))
+        self.assertEqual(details[0]["status"], "evidence_review_pending")
+
+    def test_format_objection_holds_unless_the_production_validator_accepts(self):
+        good, bad = "VERDICT: approve | NOTES: tests cover it", "VERDICT approve, NOTES none"
+        def votes(issue):
+            def reviewer(rule, case, objection=None):
+                if rule == auto.REVIEW_PROMPTS[0] or objection:
+                    return {"verdict": "pass", "issue_type": "none", "reason": "supported"}
+                return {"verdict": "fail", "issue_type": issue, "reason": "space before the pipe"}
+            return reviewer
+        self.set_answer(response=good, route="foundation:dev-agent-review")
+        approved, _, held, details = auto.review_packet(self.path, self.registry,
+            time.time() + 72 * 3600, votes("format"))
+        self.assertEqual((len(approved), details[0]["format_cleared"], details[0]["rechecks"]), (1, 1, []))
+        self.assertIn("format-only objection", approved[0]["rationale"])
+        for response, validated, issue in ((bad, True, "format"), (good, False, "format"),
+                                           (good, True, "instruction_failure")):
+            with self.subTest(response=response, validated=validated, issue=issue):
+                self.set_answer(response=response, route="foundation:dev-agent-review", validated=validated)
+                strict = lambda rule, case, objection=None: (
+                    {"verdict": "fail", "issue_type": issue, "reason": "space before the pipe"}
+                    if rule == auto.REVIEW_PROMPTS[1] else
+                    {"verdict": "pass", "issue_type": "none", "reason": "supported"})
+                approved, _, _, details = auto.review_packet(self.path, self.registry,
+                    time.time() + 72 * 3600, strict)
+                self.assertEqual((len(approved), details[0]["format_cleared"]), (0, 0))
+
+    def test_format_issue_is_offered_only_to_renewal_packets(self):
+        case = "REVIEW EVIDENCE (JSON): " + json.dumps({"SYSTEM_INSTRUCTIONS": "s", "INPUT": "i",
+                                                         "NEW": "[1]", "PRIOR": "p"})
+        seen = []
+        answer = json.dumps({"verdict": "fail", "issue_type": "format",
+                             "reason": "space before the pipe", "new_span_id": "NEW"})
+        with patch.object(auto, "local_review", lambda payload: seen.append(payload) or {"answer": answer}):
+            self.assertEqual(auto.model_review(auto.REVIEW_PROMPTS[0], case, local=True,
+                                               renewal=True)["issue_type"], "format")
+            with self.assertRaisesRegex(ValueError, "no valid issue type"):
+                auto.model_review(auto.REVIEW_PROMPTS[0], case, local=True)
+        self.assertTrue(seen[0]["format_issue"])
+        self.assertIn("|format, ", seen[0]["prompt"])
+        self.assertNotIn("format_issue", seen[1])
+        self.assertNotIn("issue_type format", seen[1]["prompt"])
+        # The business-idea private gate calls model_review without the option;
+        # its request must stay byte-identical (T115 pins this file for that route).
+        self.assertIn(auto.KNOWN_FALSE_ALARMS, seen[0]["prompt"])
+        self.assertNotIn("code fence", seen[1]["prompt"])
+        self.assertEqual(seen[1]["prompt"], seen[0]["prompt"].replace(
+            auto.FORMAT_RULE + auto.KNOWN_FALSE_ALARMS, "").replace("|format, ", ", "))
+        enum = lambda s: s["anyOf"][0]["properties"]["issue_type"]["enum"]
+        self.assertNotIn("format", enum(auto.constrained_review_schema(["NEW"])))
+        self.assertIn("format", enum(auto.constrained_review_schema(["NEW"], True)))
+        self.assertNotIn("format", auto.REVIEW_SCHEMA["properties"]["issue_type"]["enum"])
+
+    @staticmethod
+    def stuck_detail(status="evidence_review_pending", issues=("instruction_failure",),
+                     sha="s1", error=False, index=0):
+        verdicts = ["fail" if i != "none" else "pass" for i in issues]
+        reviews = [dict({"verdict": v, "issue_type": i}, **({"error_code": "timeout"} if error else {}))
+                   for v, i in zip(verdicts, issues)]
+        return {"record": ["foundation:test", "evaluations", index], "status": status,
+                "verdicts": verdicts, "issues": list(issues), "reviews": reviews, "record_sha256": sha}
+
+    def test_stuck_twice_opens_one_case_and_the_review_goes_on(self):
+        state = {}
+        notices, covered = auto.stuck_cases("cumulus", [self.stuck_detail()], state, "p1")
+        self.assertEqual((notices, covered), ([], set()))
+        # A rerun on the same packet is not a second review.
+        self.assertEqual(auto.stuck_cases("cumulus", [self.stuck_detail()], state, "p1"), ([], set()))
+        notices, covered = auto.stuck_cases("cumulus", [self.stuck_detail(
+            issues=("instruction_failure", "missed_change"))], state, "p2")
+        self.assertEqual(len(notices), 1)
+        self.assertIn("foundation:test evaluations[0] on cumulus needs attention", notices[0])
+        self.assertIn("(instruction_failure)", notices[0])
+        self.assertEqual(covered, {("foundation:test", "evaluations", 0)})
+        for day in range(3):   # one case per record, not one a day
+            notices, covered = auto.stuck_cases("cumulus", [self.stuck_detail()], state, "p%d" % (day + 3))
+            self.assertEqual((notices, len(covered)), ([], 1))
+        # A pass renews it and closes the case; stuck twice again opens a new one.
+        self.assertEqual(auto.stuck_cases("cumulus", [self.stuck_detail("renewable", ("none",))], state, "p6"),
+                         ([], set()))
+        self.assertIsNone(state["cumulus foundation:test evaluations[0]"]["case"])
+        auto.stuck_cases("cumulus", [self.stuck_detail()], state, "p7")
+        self.assertEqual(len(auto.stuck_cases("cumulus", [self.stuck_detail()], state, "p8")[0]), 1)
+
+    def test_same_packet_rerun_keeps_that_days_labels(self):
+        state = {}
+        auto.stuck_cases("cumulus", [self.stuck_detail()], state, "p1")
+        # The operator evidence rerun of p1 votes "unsure / other" with a stub; that is not a review.
+        auto.stuck_cases("cumulus", [self.stuck_detail(issues=("other",))], state, "p1")
+        self.assertEqual(state["cumulus foundation:test evaluations[0]"]["bad"], ["instruction_failure"])
+        self.assertEqual(len(auto.stuck_cases("cumulus", [self.stuck_detail()], state, "p2")[0]), 1)
+
+    def test_stuck_case_needs_the_same_record_and_issue_from_the_model_itself(self):
+        for first, second in ((self.stuck_detail(sha="s1"), self.stuck_detail(sha="s2")),
+                              (self.stuck_detail(issues=("missed_change",)), self.stuck_detail()),
+                              (self.stuck_detail(error=True), self.stuck_detail(error=True)),
+                              (self.stuck_detail("mechanical_failure"), self.stuck_detail())):
+            with self.subTest(first=first["status"], second=second["record_sha256"]):
+                state = {}
+                auto.stuck_cases("cumulus", [first], state, "p1")
+                self.assertEqual(auto.stuck_cases("cumulus", [second], state, "p2"), ([], set()))
+        state = {}
+        auto.stuck_cases("cumulus", [self.stuck_detail()], state, "p1")
+        self.assertEqual(len(auto.stuck_cases("cumulus", [self.stuck_detail()], state, "p2")[0]), 1)
+        # The record changed (a fix or requalification): the case closes.
+        self.assertEqual(auto.stuck_cases("cumulus", [self.stuck_detail(sha="s2")], state, "p3"), ([], set()))
+        # No longer due on this host: its state is dropped; the other host's is kept.
+        state["cirrus foundation:test evaluations[0]"] = {"status": "renewable"}
+        auto.stuck_cases("cumulus", [], state)
+        self.assertEqual(list(state), ["cirrus foundation:test evaluations[0]"])
+
+    def alerts(self, details, state, grace=None, now=None):
+        return auto.renewal_alerts("cumulus", details, self.registry, grace or {}, state, now=now)
+
+    def test_held_record_alerts_only_near_its_deadline_and_without_grace(self):
+        import approval_grace
+        now = time.time()
+        for status, words in (("confirmed_defect", "confirmed defect"), ("mechanical_failure", "mechanical failure")):
+            with self.subTest(status=status):
+                self.record["expires_at"] = now + 60 * 3600
+                grace = {"entries": {approval_grace.record_sha(self.record): {"tested_at": now}}}
+                state = {}
+                detail = self.stuck_detail(status)
+                auto.stuck_cases("cumulus", [detail], state, "p1")
+                self.assertEqual(self.alerts([detail], state, grace, now), [])   # 60 h left: wait
+                self.record["expires_at"] = now + 30 * 3600
+                grace = {"entries": {approval_grace.record_sha(self.record): {"tested_at": now}}}
+                auto.stuck_cases("cumulus", [detail], state, "p2")
+                got = self.alerts([detail], state, grace, now)          # grace never counts when held
+                self.assertEqual(len(got), 1)
+                self.assertTrue(got[0].startswith("Renewal human needed: foundation:test evaluations[0] on CUMULUS loses"))
+                self.assertIn("; " + words + ". ", got[0])
+                auto.stuck_cases("cumulus", [detail], state, "p3")
+                self.assertEqual(self.alerts([detail], state, grace, now), [])   # once per record version
+                changed = self.stuck_detail(status, sha="s2")
+                auto.stuck_cases("cumulus", [changed], state, "p4")
+                self.assertEqual(len(self.alerts([changed], state, grace, now)), 1)
+
+    def test_deadline_alert_counts_grace_only_with_evidence(self):
+        import approval_grace
+        now = time.time()
+        sha = approval_grace.record_sha(self.record)
+        with_grace = {"entries": {sha: {"tested_at": now}}, "revoked": []}
+        cases = [  # (hours to expiry, status, grace store, alert expected)
+            (50, "evidence_review_pending", None, False),
+            (47, "evidence_review_pending", None, True),
+            (-23, "evidence_review_pending", with_grace, False),   # grace ends in 49 h
+            (-25, "evidence_review_pending", with_grace, True),    # grace ends in 47 h
+            (-23, "evidence_review_pending", dict(with_grace, revoked=[sha]), True),   # revoked: no grace
+            (10, "changed_since_packet", with_grace, True),        # no grace counted
+            (60, "changed_since_packet", None, False),
+            (1, "renewable", None, False),
+        ]
+        for hours, status, grace, expected in cases:
+            with self.subTest(hours=hours, status=status, grace=bool(grace)):
+                self.record["expires_at"] = now + hours * 3600
+                grace = json.loads(json.dumps(grace).replace(sha, approval_grace.record_sha(self.record))) if grace else None
+                state = {}
+                detail = self.stuck_detail(status)
+                auto.stuck_cases("cumulus", [detail], state, "p1")
+                got = self.alerts([detail], state, grace, now)
+                self.assertEqual(len(got), int(expected))
+                if expected:
+                    self.assertIn("loses its approval", got[0])
+                    self.assertEqual(self.alerts([detail], state, grace, now), [])   # once only
+                    import telegram_outbox   # goes past the Telewarden hold, straight to Buddy
+                    self.assertTrue(telegram_outbox.SEND_RE.search(got[0]))
+
+    def test_deadline_alert_skips_advisory_routes_and_names_a_stuck_case(self):
+        from capability_admission import ADVISORY_TASKS
+        now = time.time()
+        self.record["expires_at"] = now + 3600
+        advisory = sorted(ADVISORY_TASKS)[0]
+        self.registry["projects"]["foundation:" + advisory] = {"evaluations": [self.record]}
+        state = {}
+        detail = dict(self.stuck_detail(), record=["foundation:" + advisory, "evaluations", 0])
+        auto.stuck_cases("cumulus", [detail], state, "p1")
+        self.assertEqual(self.alerts([detail], state, now=now), [])
+        state = {}
+        auto.stuck_cases("cumulus", [self.stuck_detail()], state, "p1")
+        auto.stuck_cases("cumulus", [self.stuck_detail()], state, "p2")
+        self.assertIn(", stuck with instruction_failure.", self.alerts([self.stuck_detail()], state, now=now)[0])
+
+    def test_unreadable_cumulus_grace_counts_no_grace(self):
+        with patch.object(auto, "command", side_effect=RuntimeError("read CUMULUS grace failed")):
+            self.assertEqual(auto.host_grace("cumulus"), {})
+        with patch.object(auto, "command", return_value="[]"):
+            self.assertEqual(auto.host_grace("cumulus"), {})
+        with patch.object(auto, "command", return_value='{"entries": {"a": {}}}'):
+            self.assertEqual(auto.host_grace("cumulus"), {"entries": {"a": {}}})
+
+    def test_only_actionable_results_send(self):
+        base = {"reviewed": 3, "renewed": 1, "held": 0, "pending": 2, "packets": 1, "changed": 1,
+                "new_cases": [], "alerts": [], "unlisted_held": 0}
+        for result, sent in ((base, []),
+                             (dict(base, alerts=["Renewal human needed: x"]), ["Renewal human needed: x"]),
+                             (dict(base, held=1, unlisted_held=1), ["needs attention"])):
+            with self.subTest(sent=sent), patch.object(auto, "EVROOT", self.path), \
+                 patch.object(auto, "run_once", return_value=result), \
+                 patch("sys.argv", ["foundation_renewal_auto.py"]), patch("job_status.record") as record, \
+                 patch.object(auto.renewal, "notify") as notify, patch("builtins.print"):
+                self.assertEqual(auto.main(), 1)   # still not ok in the ledger: the review needs a session
+                got = [c.args[0] for c in notify.call_args_list]
+                self.assertEqual(len(got), len(sent))
+                for g, s in zip(got, sent):
+                    self.assertIn(s, g)
+                self.assertFalse(record.call_args.args[1])
+
+    def test_brief_names_unrenewed_records_and_open_cases(self):
+        path = self.path / "renewal-stuck-cases.json"
+        self.assertEqual(auto.brief_lines(path), [])          # no review yet
+        state = {}
+        auto.stuck_cases("cumulus", [self.stuck_detail()], state, "p1")
+        auto.stuck_cases("cumulus", [self.stuck_detail(), dict(self.stuck_detail("renewable", ("none",)), record=["foundation:billsnow", "evaluations", 1]),
+                                     dict(self.stuck_detail("mechanical_failure"), record=["foundation:billsnow", "evaluations", 0])],
+                         state, "p2")
+        path.write_text(json.dumps(state))
+        line, = auto.brief_lines(path)
+        self.assertTrue(line.startswith("• Renewal records the last review did not renew (2): "))
+        self.assertIn("billsnow evaluations[0] on CUMULUS: mechanical failure, advisory", line)
+        self.assertIn("test evaluations[0] on CUMULUS: evidence review pending, stuck since ", line)
+        self.assertIn("(instruction_failure)", line)
+        self.assertNotIn("evaluations[1]", line)
+        path.write_text("{broken")
+        with self.assertRaises(ValueError):                    # the brief says it could not read it
+            auto.brief_lines(path)
+
+    def test_new_case_notices_go_to_telewarden_and_the_note_keeps_its_format(self):
+        result = {"reviewed": 3, "renewed": 1, "held": 0, "pending": 0, "packets": 1,
+                  "changed": 0, "stuck_cases": 1, "new_cases": ["case notice"]}
+        with patch.object(auto, "EVROOT", self.path), patch.object(auto, "run_once", return_value=result), \
+             patch("sys.argv", ["foundation_renewal_auto.py"]), patch("job_status.record") as record, \
+             patch.object(auto.renewal, "notify") as notify, patch("builtins.print"):
+            self.assertEqual(auto.main(), 0)
+        self.assertEqual([c.args[0] for c in notify.call_args_list], ["case notice"])
+        # job_status.review_pending and Skywarden's investigation read this note by fullmatch.
+        self.assertEqual(record.call_args.args[2], "reviewed=3 renewed=1 held=0 evidence_pending=0 packets=1")
+
+    def test_stuck_state_is_written_only_when_applying(self):
+        root = self.path / "ev"
+        root.mkdir()
+        with patch.object(auto, "EVROOT", root), patch.object(auto, "remote_packet_name", return_value=None), \
+             patch.object(auto, "has_due_records", return_value=False), \
+             patch.object(auto.renewal, "sync_cumulus_grace"):
+            auto.run_once(lambda *_: {"verdict": "pass"}, apply=False)
+            self.assertFalse((root / "renewal-stuck-cases.json").exists())
+            auto.run_once(lambda _r, case: {"verdict": "fail" if case in (auto.CONTROL, auto.NEW_DEFECT_CONTROL) else "pass"},
+                          apply=True)
+            path = root / "renewal-stuck-cases.json"
+            self.assertEqual((json.loads(path.read_text()), oct(path.stat().st_mode & 0o777)), ({}, "0o600"))
+
     def test_preflight_rejects_always_negative_or_positive_reviewer(self):
         for vote in ("pass", "fail", "unsure"):
             self.assertFalse(auto.review_controls(lambda *_: {"verdict": vote}))

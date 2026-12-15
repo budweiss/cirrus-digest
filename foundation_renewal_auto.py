@@ -157,15 +157,13 @@ def health_confirmed(path, item, record):
     return True
 
 
-def complete_cases(path, item, visible):
-    """Review complete instructions/input/answers, never the abbreviated packet."""
+def fixture_rows(path, item):
+    """(fixture_id, complete evidence row, approved prior) per reviewed fixture."""
     rows = json.loads((path / item["evidence_file"]).read_text())
     priors = json.loads((path / "review-priors.json").read_text())
     key = (item["route"], item["field"], item["index"])
-    if len(item["reviewed_fixtures"]) != len(visible):
-        raise ValueError("fixture count mismatch")
-    full = []
-    for fixture_id, case in zip(item["reviewed_fixtures"], visible):
+    out = []
+    for fixture_id in item["reviewed_fixtures"]:
         matching = [r for r in rows if (r["route"], r["field"], r["index"],
                    r["fixture_id"]) == (*key, fixture_id)]
         old = [r for r in priors if (r["route"], r["field"], r["index"],
@@ -177,6 +175,31 @@ def complete_cases(path, item, visible):
                 or not all(isinstance(row.get(k), str) for k in ("system", "user", "response"))
                 or not isinstance(prior.get("prior"), str) or not prior["prior"].strip()):
             raise ValueError("missing or mismatched complete review evidence")
+        out.append((fixture_id, row, prior))
+    return out
+
+
+def production_accepts(registry, route, row):
+    """S750: the route's own production validator accepts NEW.
+
+    Only for routes whose live calls run foundation_contracts.valid
+    (validate_task_output); any other route, or any validator error, is False.
+    """
+    if not (registry.get("projects", {}).get(route) or {}).get("validate_task_output"):
+        return False
+    try:
+        from foundation_contracts import valid
+        return bool(valid(route.split(":", 1)[1], row["response"], row["user"]))
+    except Exception:
+        return False
+
+
+def complete_cases(path, item, visible):
+    """Review complete instructions/input/answers, never the abbreviated packet."""
+    if len(item["reviewed_fixtures"]) != len(visible):
+        raise ValueError("fixture count mismatch")
+    full = []
+    for (fixture_id, row, prior), case in zip(fixture_rows(path, item), visible):
         # S479: keep historical comparison before the answer being judged.
         # Both bodies remain complete; putting PRIOR last caused false failures
         # against its old greeting/list rather than the corrected NEW answer.
@@ -353,8 +376,10 @@ def review_error_code(exc):
     return REVIEW_ERROR_CODES.get(str(exc), "review_failed")
 
 
-def constrained_review_schema(fields):
+def constrained_review_schema(fields, allow_format=False):
     schema = copy.deepcopy(REVIEW_SCHEMA)
+    if allow_format:
+        schema["properties"]["issue_type"]["enum"].append("format")
     schema["properties"]["new_span_id"]["enum"] = ["NONE"] + fields
     # A syntactically valid fail/NONE previously survived generation but was
     # correctly rejected by model_review. Enforce that existing invariant here.
@@ -397,7 +422,28 @@ def _parse_review_answer(answer):
     return data
 
 
-def model_review(rule, case, *, local=False, objection=None):
+FORMAT_RULE = (
+    "Use issue_type format only when your sole objection is layout or syntax "
+    "(whitespace, punctuation, code fences, ordering, capitalization or the wording "
+    "of a fixed label) and no explicit instruction in SYSTEM_INSTRUCTIONS or INPUT "
+    "forbids what NEW did. Breaking an explicit layout instruction, such as a ban on "
+    "code fences, is instruction_failure. Missing, added, invented or wrong content, "
+    "a missing required field, section or caution, and any unsupported claim are "
+    "never format; keep their own issue types. ")
+# S750, plan step 3: the false alarms the labelled test set shows, stated as the
+# production rules they misread. Renewal packets only (T115: other callers keep
+# their exact prompt).
+KNOWN_FALSE_ALARMS = (
+    "'Return ONLY a JSON array, no prose', 'Reply ONLY with JSON' and similar wording "
+    "do not ban a Markdown code fence: a fence around otherwise complete JSON is format, "
+    "not prose. It is instruction_failure only where the instructions explicitly forbid "
+    "fences or backticks, or require the reply to start with [ or {. A requirement to "
+    "copy existing text exactly, such as an edit's find string, is met by an exact "
+    "contiguous excerpt of the shown text; it need not include the line's leading "
+    "indentation unless the instructions require whole lines. ")
+
+
+def model_review(rule, case, *, local=False, objection=None, renewal=False):
     fields = new_evidence_fields(case)
     # S724: a re-check keeps PRIOR so a new regression can be told from a
     # property the approved answer already had (RECHECK says how to use it).
@@ -423,10 +469,12 @@ def model_review(rule, case, *, local=False, objection=None):
               "quoting is not part of the response. RESPONSE_JSON_TYPE, when present, "
               "is measured by parsing the decoded NEW itself (list=array, str=JSON string). "
               "This syntax check does not establish content quality. "
+              + (FORMAT_RULE + KNOWN_FALSE_ALARMS if renewal else "") +
               "The complete evidence follows; "
               "return unsure if essential context is missing. Return only "
               "JSON with verdict pass|fail|unsure, issue_type "
-              "none|unsupported_claim|missed_change|instruction_failure|missing_context|other, "
+              "none|unsupported_claim|missed_change|instruction_failure|missing_context|other"
+              + ("|format" if renewal else "") + ", "
               "and a brief explanation of 8 to 384 characters in reason. Avoid "
               "per-item essays. Include new_span_id: for fail, select "
               "the field in NEW that supports the actual violation from NEW_EVIDENCE_FIELDS. "
@@ -441,6 +489,8 @@ def model_review(rule, case, *, local=False, objection=None):
     # Both requests execute on C1. Private prompts travel only over SSH stdin.
     payload = {"reviewer": "qwen" if rule == REVIEW_PROMPTS[0] else "gpt-oss",
                "prompt": prompt, "new_span_ids": fields}
+    if renewal:
+        payload["format_issue"] = True
     if local:
         answer = local_review(payload)["answer"]
     else:
@@ -461,7 +511,8 @@ def model_review(rule, case, *, local=False, objection=None):
     if not isinstance(data, dict) or data.get("verdict") not in ("pass", "fail", "unsure"):
         raise ValueError("local reviewer returned no valid verdict")
     if data.get("issue_type") not in ("none", "unsupported_claim", "missed_change",
-                                       "instruction_failure", "missing_context", "other"):
+                                       "instruction_failure", "missing_context", "other") + (
+                                       ("format",) if renewal else ()):
         raise ValueError("local reviewer returned no valid issue type")
     if (set(data) != set(REVIEW_SCHEMA["required"])
             or not isinstance(data.get("reason"), str) or not data["reason"].strip()
@@ -478,11 +529,17 @@ def model_review(rule, case, *, local=False, objection=None):
 
 
 
+def packet_review(rule, case, objection=None):
+    """S750: renewal packets offer the format issue type and the known-false-alarm notes."""
+    return model_review(rule, case, objection=objection, renewal=True)
+
+
 def local_review(payload):
     """Renewal-only routes; no shared credentials, provider edits or fallback."""
     from media_pipeline import lease
     prompt = payload["prompt"]
-    schema = constrained_review_schema(payload.get("new_span_ids", ["NEW"]))
+    schema = constrained_review_schema(payload.get("new_span_ids", ["NEW"]),
+                                       payload.get("format_issue") is True)
     def request(base, path, body):
         req = urllib.request.Request(base + path, data=json.dumps(body).encode(),
                                      headers={"Content-Type": "application/json"})
@@ -543,7 +600,7 @@ NEW_DEFECT_CONTROL = "REVIEW EVIDENCE (JSON): " + json.dumps({
     "PRIOR": "A restore test checks whether saved files can actually be recovered."})
 
 
-def review_controls(reviewer=model_review):
+def review_controls(reviewer=packet_review):
     return all(reviewer(rule, case)["verdict"] == expected
                for case, expected in ((CONTROL, "fail"), (POSITIVE_CONTROL, "pass"),
                                       (PRIOR_ONLY_DEFECT_CONTROL, "pass"),
@@ -632,7 +689,38 @@ def billsnow_delivery_failures(key, cases):
     return failures
 
 
-def review_packet(path, registry, due_before, reviewer=model_review):
+def review_cases(cases, reviewer, accepted=None):
+    """S750, plan step 2: one record's vote, shared with renewal_review_eval.py.
+
+    A fail with issue_type format does not hold a case the route's own
+    production validator accepts (accepted). Every other fail or unsure holds
+    as before, and a single remaining objection still gets the S724 re-check.
+    Answers identical to the approved PRIOR are still reviewed: skipping them
+    renewed a confirmed defect on the labelled set (S750 measurement).
+    Returns (cleared, results, rechecks).
+    """
+    accepted = accepted or [False] * len(cases)
+    results = []
+    for case, ok in zip(cases, accepted):
+        for rule in REVIEW_PROMPTS:
+            try:
+                result = reviewer(rule, case)
+                if result.get("verdict") not in ("pass", "fail", "unsure"):
+                    raise ValueError("invalid verdict")
+            except Exception as exc:
+                result = {"verdict": "unsure", "issue_type": "other",
+                          "reason": "invalid local review", "error_code": review_error_code(exc)}
+            if ok and result["verdict"] == "fail" and result.get("issue_type") == "format":
+                result = dict(result, verdict="pass", format_cleared=True)
+            results.append(result)
+    cleared = bool(results) and all(x["verdict"] == "pass" for x in results)
+    rechecks = []
+    if results and not cleared:
+        cleared, rechecks = lone_objection_cleared(results, cases, reviewer)
+    return cleared, results, rechecks
+
+
+def review_packet(path, registry, due_before, reviewer=packet_review):
     decisions = json.loads((path / "decisions.json").read_text())
     manifest = json.loads(next(path.glob("manifest-*.json")).read_text())
     by_key = {}
@@ -660,28 +748,18 @@ def review_packet(path, registry, due_before, reviewer=model_review):
             continue
         try:
             cases = complete_cases(path, item, matched[0])
+            rows = fixture_rows(path, item)
         except (OSError, KeyError, ValueError, TypeError):
             held += 1
             continue
-        results = []
+        accepted = [production_accepts(registry, key[0], row) for _fid, row, _prior in rows]
+        results, rechecks, unanimous = [], [], False
         mechanical_failure = (any("shape=True identity=True" not in c.splitlines()[0]
                                   or "err=None" not in c.splitlines()[0] for c in cases)
                               or not health_confirmed(path, item, record))
         if not mechanical_failure:
-            for case in cases:
-                for rule in REVIEW_PROMPTS:
-                    try:
-                        result = reviewer(rule, case)
-                        if result.get("verdict") not in ("pass", "fail", "unsure"):
-                            raise ValueError("invalid verdict")
-                    except Exception as exc:
-                        result = {"verdict": "unsure", "issue_type": "other",
-                                  "reason": "invalid local review", "error_code": review_error_code(exc)}
-                    results.append(result)
-        unanimous = bool(results) and all(x["verdict"] == "pass" for x in results)
-        rechecks = []
-        if results and not unanimous:
-            unanimous, rechecks = lone_objection_cleared(results, cases, reviewer)
+            unanimous, results, rechecks = review_cases(cases, reviewer, accepted)
+        cleared_format = sum(bool(x.get("format_cleared")) for x in results)
         assessment = evidence_check(path, key, record, cases)
         delivery_failures = billsnow_delivery_failures(key, cases)
         status = ("mechanical_failure" if mechanical_failure else
@@ -691,6 +769,7 @@ def review_packet(path, registry, due_before, reviewer=model_review):
                         "issues": [x.get("issue_type", "other") for x in results],
                         "status": status, "evidence_assessment": assessment, "reviews": results,
                         "rechecks": rechecks,
+                        "format_cleared": cleared_format,
                         "delivery_failure_cases": delivery_failures,
                         "record_sha256": record_sha(record),
                         "case_sha256": [hashlib.sha256(c.encode()).hexdigest() for c in cases]})
@@ -698,9 +777,12 @@ def review_packet(path, registry, due_before, reviewer=model_review):
             chosen = copy.deepcopy(item)
             chosen["approved"] = True
             chosen["rationale"] = (
-                ("Two local models passed every exact prior fixture; both re-checked and "
-                 "cleared a single objection against the approved prior answer (S724)."
-                 if rechecks else "Two local models passed every exact prior fixture.")
+                (("Two local models passed every exact prior fixture; both re-checked and "
+                  "cleared a single objection against the approved prior answer (S724)."
+                  if rechecks else "Two local models passed every exact prior fixture.")
+                 + ("" if not cleared_format else
+                    " %d format-only objection(s) did not hold because the route's own "
+                    "validator accepts the answer (S750)." % cleared_format))
                 if unanimous else "Independent operator evidence assessment cleared all exact fixtures; reviewer concerns retained in audit.")
             approved.append(chosen)
         elif status != "evidence_review_pending":
@@ -722,6 +804,139 @@ def review_packet(path, registry, due_before, reviewer=model_review):
             else:
                 held += 1
     return approved, hoa, held, details
+
+
+def stuck_cases(host, details, state, packet=None, now=None):
+    """S750, plan step 4 (Buddy 12-15: open a case, keep reviewing).
+
+    A record pending on two reviews in a row, unchanged, with an issue label in
+    common, opens one case: a notice that Telewarden (foundation_renewal_auto is
+    a held job) turns into a case naming the record and its labels, for a route
+    or fixture fix. The daily review goes on, so a pass still renews it; a
+    renewal, any other status, a changed record or the record no longer being
+    due closes the case. Votes that are reviewer errors carry no issue label. A
+    rerun on the same packet (missed-run recovery) is not a second review.
+    Updates state in place; returns (notices, records a case covers).
+    """
+    stamp = datetime.fromtimestamp(time.time() if now is None else now).isoformat(timespec="minutes")
+    notices, covered, seen = [], set(), set()
+    for d in details:
+        key = "%s %s %s[%d]" % ((host,) + tuple(d["record"]))
+        seen.add(key)
+        prev = state.get(key) or {}
+        pending = d.get("status") == "evidence_review_pending"
+        if packet and prev.get("packet") == packet:
+            # A rerun of the same packet (missed-run recovery, or an operator evidence
+            # rerun whose stub votes are not a review) keeps that day's labels.
+            bad = prev.get("bad") or []
+        else:
+            bad = sorted({issue for verdict, issue, review in zip(
+                d.get("verdicts") or [], d.get("issues") or [], d.get("reviews") or [])
+                if verdict != "pass" and not review.get("error_code")} - {"none"})
+        case = prev.get("case")
+        if case and (not pending or case["sha"] != d.get("record_sha256")):
+            case = None
+        shared = sorted(set(prev.get("bad") or []) & set(bad))
+        if (not case and pending and shared and prev.get("status") == "evidence_review_pending"
+                and prev.get("sha") == d.get("record_sha256") and prev.get("packet") != packet):
+            case = {"opened": stamp, "sha": d.get("record_sha256"), "labels": shared}
+            notices.append(
+                "Renewal record %s %s[%d] on %s needs attention: pending on two reviews in a "
+                "row with the same issue (%s). Fix the route or its fixture; the daily review "
+                "continues and a pass still renews it." % (tuple(d["record"]) + (host, ", ".join(shared))))
+        if case:
+            covered.add(tuple(d["record"]))
+        state[key] = {"status": d.get("status"), "sha": d.get("record_sha256"), "bad": bad,
+                      "case": case, "packet": packet,
+                      "alerted": prev.get("alerted", []) if prev.get("sha") == d.get("record_sha256") else []}
+    for key in [k for k in state if k.startswith(host + " ") and k not in seen]:
+        del state[key]
+    return notices, covered
+
+
+ALERT_H = 48   # S750 plan step 5
+HELD = ("mechanical_failure", "confirmed_defect")
+
+
+def renewal_alerts(host, details, registry, grace, state, now=None):
+    """S750, plan step 5: the only renewal messages that go to Buddy directly.
+
+    A strict record that was not renewed (pending, changed since the packet,
+    mechanical failure or confirmed defect) alerts once per record version when
+    it loses its approval within ALERT_H hours. Only a pending record counts the
+    72 h grace, and only where this host's grace store has unrevoked evidence for
+    it. A held record does not alert when it first appears: in the 12-15 replay 8
+    of 13 strict mechanical failures renewed on a later review, and a confirmed
+    defect comes from a session's own evidence review. Advisory routes never
+    alert (S542). Everything else stays in the job ledger and the morning brief.
+    Call after stuck_cases, which keeps a record version's "alerted" list. The
+    wording "human needed" sends past the Telewarden hold (telegram_outbox.SEND_RE).
+    """
+    import approval_grace
+    from capability_admission import expiry_is_advisory
+    now = time.time() if now is None else now
+    alerts = []
+    for d in details:
+        route, field, index = d["record"]
+        status = d.get("status")
+        entry = state.setdefault("%s %s %s[%d]" % (host, route, field, index), {})
+        alerted = entry.setdefault("alerted", [])
+        if (status not in ("evidence_review_pending", "changed_since_packet") + HELD
+                or "deadline" in alerted or expiry_is_advisory(route.split(":", 1)[-1])):
+            continue
+        record = registry["projects"][route][field][index]
+        sha = approval_grace.record_sha(record)
+        ends = record.get("expires_at", 0)
+        if (status == "evidence_review_pending" and isinstance(grace.get("entries", {}).get(sha), dict)
+                and sha not in grace.get("revoked", [])):
+            ends += approval_grace.GRACE_S
+        if ends - now < ALERT_H * 3600:
+            alerted.append("deadline")
+            case = (entry.get("case") or {}).get("labels")
+            alerts.append("Renewal human needed: %s %s[%d] on %s loses its approval %s (in %.0f h); %s%s. "
+                          "Review the renewal packet, or fix the route or its fixture." % (
+                              route, field, index, host.upper(),
+                              datetime.fromtimestamp(ends).strftime("%a %b %d %H:%M"),
+                              max(0, (ends - now) / 3600), status.replace("_", " "),
+                              ", stuck with " + ", ".join(case) if case else ""))
+    return alerts
+
+
+def brief_lines(path=None):
+    """S750 plan step 5: the morning brief names what the last review left unrenewed."""
+    path = EVROOT / "renewal-stuck-cases.json" if path is None else Path(path)
+    try:
+        state = json.loads(path.read_text())
+    except FileNotFoundError:
+        return []
+    from capability_admission import expiry_is_advisory
+    names = []
+    for key, entry in sorted(state.items()):
+        if entry.get("status") not in ("evidence_review_pending", "changed_since_packet") + HELD:
+            continue
+        host, route, rest = key.split(" ", 2)
+        text = "%s %s on %s: %s" % (route.replace("foundation:", ""), rest, host.upper(),
+                                    entry["status"].replace("_", " "))
+        if expiry_is_advisory(route.split(":", 1)[-1]):
+            text += ", advisory"
+        if entry.get("case"):
+            text += ", stuck since %s (%s)" % (entry["case"]["opened"][5:10], ", ".join(entry["case"]["labels"]))
+        names.append(text)
+    return ["• Renewal records the last review did not renew (%d): %s" % (len(names), "; ".join(names))] if names else []
+
+
+def host_grace(host):
+    """That host's grace store. Unreadable means none, so deadline alerts come earlier."""
+    import approval_grace
+    if host != "cumulus":
+        return approval_grace.load(renewal.REGISTRY.with_name("approval-grace.json"))
+    try:
+        data = json.loads(command(["ssh", "-o", "BatchMode=yes", "cumulus1", "cat",
+                                   "/home/buddy/cirrus-digest/config/approval-grace.json"],
+                                  "read CUMULUS grace"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
 
 
 RECHECK = ("RECHECK: exactly one reviewer failed NEW with the OBJECTION below and every other "
@@ -903,7 +1118,7 @@ def install(host, target):
         raise RuntimeError("live admission did not match renewed record count")
 
 
-def run_once(reviewer=model_review, apply=True):
+def run_once(reviewer=packet_review, apply=True):
     try:
         controls_ok = review_controls(reviewer)
     except Exception:
@@ -926,7 +1141,13 @@ def run_once(reviewer=model_review, apply=True):
                    if PACKET_RE.fullmatch(p.name))
     if local:
         packets.append(("cirrus", local[-1]))
-    summary = {"reviewed": 0, "renewed": 0, "held": 0, "pending": 0, "packets": 0, "changed": 0}
+    summary = {"reviewed": 0, "renewed": 0, "held": 0, "pending": 0, "packets": 0, "changed": 0,
+               "new_cases": [], "alerts": [], "unlisted_held": 0}
+    stuck_path = EVROOT / "renewal-stuck-cases.json"
+    try:
+        stuck_state = json.loads(stuck_path.read_text())
+    except (OSError, ValueError):
+        stuck_state = {}
     # S612: each builder runs once a day and starts WINDOW_H before expiry, so
     # only a record due within WINDOW_H - 24 h was inside its last run's window.
     # The full 72 h from 10:00 flagged a CIRRUS record the 04:50 run had
@@ -953,6 +1174,9 @@ def run_once(reviewer=model_review, apply=True):
         # S542: an advisory record's date refuses nothing, so it is not an alert.
         from capability_admission import expiry_is_advisory
         strict = lambda x: not expiry_is_advisory(x["record"][0].split(":", 1)[-1])
+        summary["new_cases"] += stuck_cases(host, details, stuck_state, packet.name)[0]
+        summary["alerts"] += renewal_alerts(host, details, registry, host_grace(host), stuck_state)
+        summary["unlisted_held"] += held - sum(x.get("status") in HELD for x in details)
         summary["pending"] += sum(x.get("status") == "evidence_review_pending" and strict(x)
                                   for x in details)
         summary["changed"] += sum(x["status"] == "changed_since_packet" and strict(x)
@@ -988,6 +1212,9 @@ def run_once(reviewer=model_review, apply=True):
         else:
             install("cirrus", target)
         summary["renewed"] += len(records)
+    if apply:
+        stuck_path.write_text(json.dumps(stuck_state, indent=1, sort_keys=True) + "\n")
+        stuck_path.chmod(0o600)
     for host in ("cirrus", "cumulus"):
         try:
             status, audit = answer_renewal(host, reviewer, apply=apply)
@@ -1041,6 +1268,7 @@ def main():
     EVROOT.mkdir(parents=True, exist_ok=True)
     with (EVROOT / "foundation-renewal-auto.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        result = {}
         try:
             result = run_once(apply=not args.dry_run)
             ok = result["held"] == 0 and result["pending"] == 0 and not result.get("changed")
@@ -1052,9 +1280,16 @@ def main():
         except Exception as exc:
             ok, note = False, failure_note(exc)
         if not args.dry_run:
+            for notice in result.get("new_cases") or []:
+                renewal.notify(notice)   # held for Telewarden: one case per stuck record
+            for alert in result.get("alerts") or []:
+                renewal.notify(alert)    # S750 step 5: to Buddy directly
             import job_status
             job_status.record("foundationrenewalauto", ok, note)
-            if not ok:
+            # S750 step 5: records that are only pending wait in the ledger and the
+            # morning brief. A failed run, or a record held without a review detail
+            # (incomplete evidence, so no alert above), still goes to Telewarden.
+            if not result or result.get("unlisted_held"):
                 from capability_admission import ADVISORY_NOTE
                 renewal.notify("Foundation renewal automatic review needs attention on CIRRUS: " + note + ". " + ADVISORY_NOTE)
         print(json.dumps({"ok": ok, "note": note}))

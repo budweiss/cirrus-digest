@@ -23,6 +23,7 @@ carries record names, labels and counts only.
 
   python3 renewal_review_eval.py build
   python3 renewal_review_eval.py score --historic
+  python3 renewal_review_eval.py score --unchanged
   python3 renewal_review_eval.py score --max-items 40 --stop-at 03:30
   python3 renewal_review_eval.py --selftest
 """
@@ -43,6 +44,18 @@ TESTSET = Path(__file__).resolve().parent / "config" / "renewal-review-testset.j
 AUTO_RATIONALES = ("Two local models passed", "Independent operator evidence",
                    "All exact HOA retention")
 AUTO_SUFFIX = re.compile(r"-auto-\d+$")
+# Buddy's decisions where the label sources disagree; build() applies them so a
+# rebuild cannot silently restore the old label.
+RELABELS = {
+    # 12-15 (S750): a Markdown fence around complete JSON is acceptable where the
+    # instructions say only "ONLY JSON / no prose" and never ban fences; these two
+    # 10-21 operator holds rested on that alone. The variety record is the same case
+    # (one fenced answer, "ONLY a JSON array, no prose", no fence ban), found after the
+    # step 3 replay.
+    ("renewal-20261021-0751-cumulus", "foundation:halftime:catalogue:program", "evaluations", 0): "clear",
+    ("renewal-20261021-0751-cumulus", "foundation:halftime:catalogue:variety", "evaluations", 0): "clear",
+    ("renewal-20261021-0751-cumulus", "foundation:research:decompose", "evaluations", 0): "clear",
+}
 ITEM_KEYS = {"packet", "record", "label", "sources", "case_sha256", "n_cases", "historic"}
 QUIET_END = "10:30"
 
@@ -117,16 +130,34 @@ def outcome(label, predicted):
             ("defect", "hold"): "caught", ("defect", "renew"): "missed_defect"}[(label, predicted)]
 
 
-def build_cases(d, record, fra):
+def decision_item(d, record):
     item = [r for r in _rows(_load(d / "decisions.json"), "records")
             if [r.get("route"), r.get("field"), r.get("index")] == list(record)]
     if len(item) != 1:
         raise ValueError("record not in decisions")
+    return item[0]
+
+
+def build_cases(d, record, fra):
+    item = decision_item(d, record)
     heading = "# %s  %s[%d]  " % tuple(record)
     matched = [v for h, v in fra.packet_sections(d).items() if h.startswith(heading)]
     if len(matched) != 1:
         raise ValueError("record not in packet")
-    return fra.complete_cases(d, item[0], matched[0])
+    return fra.complete_cases(d, item, matched[0])
+
+
+def packet_host(name):
+    m = re.search(r"-(cumulus|cirrus)(?:-|$)", name)
+    if not m:
+        raise ValueError("packet host unknown")
+    return m.group(1)
+
+
+def unchanged_flags(d, record, fra):
+    """S750: per case, is NEW identical to the approved PRIOR? Also returns the rows."""
+    rows = fra.fixture_rows(d, decision_item(d, record))
+    return [row["response"] == prior["prior"] for _f, row, prior in rows], rows
 
 
 def build(root, out, fra):
@@ -151,7 +182,10 @@ def build(root, out, fra):
         if not cases:
             skipped["evidence not readable in the current format"] += 1
             continue
-        items.append({"packet": packet, "record": record, "label": e["labels"].pop(),
+        label = e["labels"].pop()
+        if key in RELABELS:
+            label, e["sources"] = RELABELS[key], e["sources"] | {"buddy"}
+        items.append({"packet": packet, "record": record, "label": label,
                       "sources": sorted(e["sources"]), "case_sha256": fra.case_hashes(cases),
                       "n_cases": len(cases), "historic": historic(root, base, record)})
     write_json(out, items, mode=0o644)
@@ -166,23 +200,12 @@ def write_json(path, data, mode=0o600):
     os.replace(tmp, path)
 
 
-def replay(cases, reviewer, rules, recheck, error_code):
-    results = []
-    for case in cases:
-        for rule in rules:
-            try:
-                r = reviewer(rule, case)
-                if r.get("verdict") not in ("pass", "fail", "unsure"):
-                    raise ValueError("invalid verdict")
-            except Exception as exc:  # same fallback as review_packet
-                r = {"verdict": "unsure", "issue_type": "other",
-                     "reason": "invalid local review", "error_code": error_code(exc)}
-            results.append(r)
-    verdicts = [r["verdict"] for r in results]
-    rechecks = []
-    if results and not all(v == "pass" for v in verdicts):
-        _, rechecks = recheck(results, cases, reviewer)
-    return decide(verdicts, [r.get("verdict") for r in rechecks]), results, rechecks
+def matching(items, texts):
+    """Keep items whose "packet route:field:index" contains any of texts."""
+    if not texts:
+        return items
+    return [i for i in items if any(x in "%s %s" % (i["packet"], ":".join(str(r) for r in i["record"]))
+                                    for x in texts)]
 
 
 def quiet(now_hm, stop_at):
@@ -229,26 +252,57 @@ def score_historic(items):
     return rows
 
 
-def score_live(items, root, fra, max_items, stop_at, outdir):
+def score_unchanged(items, root, fra):
+    """S750: what skipping answers identical to the approved PRIOR would do.
+
+    No model calls. Measured 12-15: it renews a confirmed defect (10-21 fenced
+    programme answer), so production does not skip them; kept to re-measure."""
     rows, skipped = [], Counter()
-    for i in order(items)[:max_items]:
-        if quiet(datetime.now().strftime("%H:%M"), stop_at):
-            skipped["stopped at --stop-at"] += 1
-            break
+    for i in items:
+        d = root / i["packet"]
         try:
-            cases = build_cases(root / i["packet"], i["record"], fra)
+            cases = build_cases(d, i["record"], fra)
+            flags, _ = unchanged_flags(d, i["record"], fra)
         except (OSError, KeyError, ValueError, TypeError, IndexError):
             skipped["packet no longer readable"] += 1
             continue
         if fra.case_hashes(cases) != i["case_sha256"]:
             skipped["evidence changed since labelling"] += 1
             continue
+        rows.append({"record": i["record"], "packet": i["packet"], "label": i["label"],
+                     "cases": len(flags), "unchanged": sum(flags)})
+    return rows, skipped
+
+
+def score_live(items, root, fra, max_items, stop_at, outdir, registries):
+    """Replay production's vote (fra.review_cases, S750): a format-only fail clears
+    where the route's own validator accepts NEW. Reviewer verdicts only; mechanical
+    and operator gates are not applied, as in the S735 baseline."""
+    rows, skipped = [], Counter()
+    for i in order(items)[:max_items]:
+        if quiet(datetime.now().strftime("%H:%M"), stop_at):
+            skipped["stopped at --stop-at"] += 1
+            break
+        d = root / i["packet"]
+        try:
+            cases = build_cases(d, i["record"], fra)
+            fixtures = fra.fixture_rows(d, decision_item(d, i["record"]))
+            registry = registries[packet_host(i["packet"])]
+        except (OSError, KeyError, ValueError, TypeError, IndexError):
+            skipped["packet no longer readable"] += 1
+            continue
+        if fra.case_hashes(cases) != i["case_sha256"]:
+            skipped["evidence changed since labelling"] += 1
+            continue
+        accepted = [fra.production_accepts(registry, i["record"][0], row) for _f, row, _p in fixtures]
         started = time.time()
-        predicted, results, rechecks = replay(cases, fra.model_review, fra.REVIEW_PROMPTS,
-                                              fra.lone_objection_cleared, fra.review_error_code)
+        cleared, results, rechecks = fra.review_cases(cases, fra.packet_review, accepted)
+        predicted = "renew" if cleared else "hold"
         row = {"record": i["record"], "packet": i["packet"], "label": i["label"],
                "predicted": predicted, "votes": dict(Counter(r["verdict"] for r in results)),
                "issues": sorted({r.get("issue_type", "other") for r in results} - {"none"}),
+               "accepted": sum(accepted),
+               "format_cleared": sum(bool(r.get("format_cleared")) for r in results),
                "outcome": outcome(i["label"], predicted), "seconds": round(time.time() - started),
                "reviews": results, "rechecks": rechecks}
         rows.append(row)
@@ -326,7 +380,13 @@ def selftest():
             {"route": "r:e", "field": "evaluations", "index": 0, "approved": False,
              "rationale": "read: invented a date"}]}))
         out = root / "set.json"
-        items, skipped = build(root, out, FakeFra)
+        RELABELS[(a.name, "r:a", "evaluations", 0)] = "defect"
+        try:
+            items, skipped = build(root, out, FakeFra)
+        finally:
+            del RELABELS[(a.name, "r:a", "evaluations", 0)]
+        check("Buddy's relabel survives a rebuild", [(i["label"], "buddy" in i["sources"])
+              for i in items if i["record"][0] == "r:a"], [("defect", True)])
         check("build keeps readable, unconflicted records", [i["record"][0] for i in items], ["r:a", "r:c"])
         check("build counts what it skipped", dict(skipped),
               {"conflicting labels": 1, "evidence not readable in the current format": 1})
@@ -340,24 +400,9 @@ def selftest():
     check("decide two fails", decide(["fail", "fail", "pass", "pass"], []), "hold")
     check("decide no votes", decide([], []), "hold")
 
-    def reviewer(rule, case, objection=None):
-        if case == "boom":
-            raise RuntimeError("down")
-        return {"verdict": "fail" if (case == "bad" and rule == "r2" and not objection) else "pass"}
-
-    def recheck(results, cases, rev):
-        fails = [i for i, r in enumerate(results) if r["verdict"] == "fail"]
-        if len(fails) != 1 or any(r["verdict"] != "pass" for i, r in enumerate(results) if i != fails[0]):
-            return False, []
-        case = cases[fails[0] // 2]
-        out = [rev(rule, case, objection="x") for rule in ("r1", "r2")]
-        return all(r["verdict"] == "pass" for r in out), out
-
-    p, res, rc = replay(["ok", "bad"], reviewer, ("r1", "r2"), recheck, lambda e: "E")
-    check("replay clears a lone objection", (p, len(res), len(rc)), ("renew", 4, 2))
-    p, res, rc = replay(["ok", "boom"], reviewer, ("r1", "r2"), recheck, lambda e: "E")
-    check("replay holds on an unavailable reviewer", (p, res[2]["verdict"], res[2]["error_code"]),
-          ("hold", "unsure", "E"))
+    check("packet host", [packet_host(n) for n in ("renewal-20261208-0441-cumulus",
+          "renewal-20261126-0440-cumulus-s687-devreview-cleared", "renewal-20261212-0450-cirrus")],
+          ["cumulus", "cumulus", "cirrus"])
     rows = [{"outcome": o} for o in ("correct_renew", "false_alarm", "caught", "missed_defect", "caught")]
     check("summary", summarize(rows), {"scored": 5, "clear": 2, "defect": 3, "false_alarms": 1,
                                        "missed_defects": 1, "false_alarm_rate": 0.5, "caught_rate": 0.667})
@@ -370,6 +415,11 @@ def selftest():
         {"record": "e", "label": "defect", "historic": None},
         {"record": "f", "label": "defect", "historic": None}])], ["d", "s", "e", "c", "f"])
     check("order of nothing", order([]), [])
+    check("match filter", [i["record"][0] for i in matching([
+        {"packet": "renewal-20261208-0441-cumulus", "record": ["r:a", "evaluations", 0]},
+        {"packet": "renewal-20261021-0751-cumulus", "record": ["r:b", "evaluations", 1]}],
+        ["r:b:evaluations:1"])], ["r:b"])
+    check("no match filter keeps all", len(matching([{"packet": "p", "record": ["r"]}], [])), 1)
     check("historic scoring", [r["outcome"] for r in score_historic([
         {"record": ["r"], "packet": "p", "label": "clear", "historic": {"votes": {"pass": 2, "fail": 2}}},
         {"record": ["r"], "packet": "p", "label": "defect", "historic": {"votes": {"pass": 4}}},
@@ -388,7 +438,11 @@ def main():
     s = sub.add_parser("score")
     s.add_argument("--testset", type=Path, default=TESTSET)
     s.add_argument("--historic", action="store_true")
+    s.add_argument("--unchanged", action="store_true",
+                   help="no model calls: what skipping answers identical to the approved one would renew")
     s.add_argument("--max-items", type=int, default=40)
+    s.add_argument("--match", action="append", default=[],
+                   help="only records whose 'packet route:field:index' contains this; repeatable")
     s.add_argument("--stop-at", default="03:30", help="local HH:MM, morning; before the 04:40 builders")
     args = parser.parse_args()
     sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -402,7 +456,7 @@ def main():
         print("sources:", dict(Counter(s for i in items for s in i["sources"])))
         print("skipped:", dict(skipped))
         return 0
-    items = json.loads(args.testset.read_text())
+    items = matching(json.loads(args.testset.read_text()), args.match)
     if args.historic:
         rows = score_historic(items)
         for r in rows:
@@ -410,6 +464,21 @@ def main():
                 print("%-14s votes=%s %s" % (r["outcome"], r["votes"], ":".join(str(x) for x in r["record"])))
         print("historic votes:", json.dumps(summarize(rows)))
         return 0
+    if args.unchanged:
+        rows, skipped = score_unchanged(items, EVROOT, fra)
+        c = Counter((r["label"], "all" if r["unchanged"] == r["cases"] else
+                     "some" if r["unchanged"] else "none") for r in rows)
+        for r in rows:
+            if r["label"] == "defect" and r["unchanged"] == r["cases"]:
+                print("MISSED defect (all unchanged): %s %s" % (r["packet"], ":".join(str(x) for x in r["record"])))
+        print("unchanged answers:", json.dumps({"%s_%s" % k: v for k, v in sorted(c.items())}),
+              "cases unchanged: %d of %d" % (sum(r["unchanged"] for r in rows), sum(r["cases"] for r in rows)),
+              "skipped:", dict(skipped))
+        return 0
+    registries = {"cirrus": json.loads(fra.renewal.REGISTRY.read_text()),
+                  "cumulus": json.loads(fra.command(
+                      ["ssh", "-o", "BatchMode=yes", "cumulus1", "cat",
+                       "/home/buddy/cirrus-digest/config/model_capabilities.json"], "read CUMULUS registry"))}
     outdir = EVROOT / "reviewer-eval" / datetime.now().strftime("%Y%m%d-%H%M%S")
     outdir.mkdir(parents=True, mode=0o700)
     with (EVROOT / "reviewer-eval" / "run.lock").open("a") as lock:
@@ -421,7 +490,7 @@ def main():
             except BlockingIOError:
                 print("production renewal review is running; not starting")
                 return 2
-        rows, skipped = score_live(items, EVROOT, fra, args.max_items, args.stop_at, outdir)
+        rows, skipped = score_live(items, EVROOT, fra, args.max_items, args.stop_at, outdir, registries)
     print("live replay:", json.dumps(summarize(rows)), "skipped:", dict(skipped), "->", outdir)
     return 0
 

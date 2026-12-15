@@ -501,6 +501,11 @@ def compose():
     if jlines:
         lines.append("**Scheduled jobs**")
         lines += jlines
+        try:   # S750 renewal plan step 5: which records the 10:00 review left unrenewed
+            import foundation_renewal_auto
+            lines += foundation_renewal_auto.brief_lines()
+        except Exception as exc:
+            lines.append("• ⚠️ renewal pending list unreadable (%s)" % type(exc).__name__)
         lines.append("")
 
     lines.append("**Telewarden**")

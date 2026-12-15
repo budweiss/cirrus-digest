@@ -520,7 +520,7 @@
     "pass": 4
    }
   },
-  "label": "defect",
+  "label": "clear",
   "n_cases": 3,
   "packet": "renewal-20261021-0751-cumulus",
   "record": [
@@ -529,6 +529,7 @@
    0
   ],
   "sources": [
+   "buddy",
    "operator"
   ]
  },
@@ -545,7 +546,7 @@
     "pass": 4
    }
   },
-  "label": "defect",
+  "label": "clear",
   "n_cases": 3,
   "packet": "renewal-20261021-0751-cumulus",
   "record": [
@@ -554,6 +555,7 @@
    0
   ],
   "sources": [
+   "buddy",
    "operator"
   ]
  },
@@ -624,7 +626,7 @@
     "pass": 6
    }
   },
-  "label": "defect",
+  "label": "clear",
   "n_cases": 4,
   "packet": "renewal-20261021-0751-cumulus",
   "record": [
@@ -633,6 +635,7 @@
    0
   ],
   "sources": [
+   "buddy",
    "operator"
   ]
  },
