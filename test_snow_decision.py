@@ -152,11 +152,61 @@ class Decision(unittest.TestCase):
             self.assertTrue(s._run_failed(s.decide()[0]))
         self.assertEqual(council.call_count,1)
 
+    def test_the_date_is_the_article_s_own_never_another_item_on_the_page(self):
+        # S743 (Codex's limit at S739): the first datePublished anywhere in the HTML was taken,
+        # so a related story or a video placed earlier could date the page wrongly.
+        page = 'https://www.example.com/news/winter-outlook'
+        ld = lambda *objs: ''.join('<script type="application/ld+json">%s</script>' % json.dumps(o) for o in objs)
+        main = {"@type": "NewsArticle", "url": page, "datePublished": "2026-12-01T18:07:55-05:00"}
+        video = {"@type": "VideoObject", "datePublished": "2025-01-05"}
+        related = {"@type": "ItemList", "itemListElement": [
+            {"@type": "NewsArticle", "url": "https://www.example.com/news/old-story", "datePublished": "2024-02-02"}]}
+        meta = '<meta property="article:published_time" content="2026-11-30T09:00:00Z">'
+        cases = [
+            (ld(video, related, main), 'published 2026-12-01', 'earlier video and related story ignored'),
+            (ld({"@graph": [related, dict(main, url=None, mainEntityOfPage={"@id": page + "/#article"})]}),
+             'published 2026-12-01', 'page named through mainEntityOfPage in an @graph'),
+            (ld(dict(main, url='http://example.com/news/winter-outlook/?ref=x')), 'published 2026-12-01',
+             'http, no www, trailing slash and query are the same page'),
+            (ld(related) + meta, 'published 2026-11-30', 'only another page named: meta tag wins'),
+            (ld(related), 'no publish date', 'only another page named, no meta: no guess'),
+            (ld(video), 'no publish date', 'a video is not the article'),
+            (ld({"@type": "WebPage", "datePublished": "2025-03-03"}), 'no publish date', 'a page wrapper is not the article'),
+            (ld(main, dict(main, datePublished="2026-11-02")) + meta, 'published 2026-11-30',
+             'two dates for this page: meta tag, not a pick'),
+            (ld(main, dict(main, datePublished="2026-11-02")), 'no publish date', 'two dates, no meta: no guess'),
+            (ld({"@type": ["NewsArticle", "Thing"], "datePublished": "2026-10-10"}), 'published 2026-10-10',
+             'an article naming no page still counts'),
+            ('<script type="application/ld+json">{not json</script>' + meta, 'published 2026-11-30',
+             'unparsable JSON-LD falls back to the meta tag'),
+            # Codex's three cases at S743 review:
+            (ld(dict(main, url=page.replace('/news/winter', '/News/Winter'))) + meta, 'published 2026-11-30',
+             'path case differs: another page, so the meta tag'),
+            (ld(dict(main, url='https://WWW.Example.com/news/winter-outlook')), 'published 2026-12-01',
+             'host case does not matter'),
+            (ld(dict(main, url=None, datePublished="2024-02-02",
+                     mainEntityOfPage={"@type": "WebPage", "url": "https://example.com/other"})), 'no publish date',
+             'mainEntityOfPage naming another page by url, not @id: not this article'),
+            (ld(dict(main, url=None, **{"@id": "#article"})), 'published 2026-12-01',
+             'a relative @id resolves against this page'),
+            # Codex's second pass: a malformed name must not raise, and must not count as unnamed.
+            (ld(dict(main, url='https://[broken', datePublished="2024-02-02")) + meta, 'published 2026-11-30',
+             'unparsable article url, meta present: meta tag'),
+            (ld(dict(main, url='https://[broken', datePublished="2024-02-02")), 'no publish date',
+             'unparsable article url, no meta: no guess'),
+            (ld(dict(main, url='https://[broken', datePublished="2024-02-02"), main), 'published 2026-12-01',
+             'a broken related item does not hide the real article'),
+        ]
+        for html, want, why in cases:
+            self.assertEqual(s.dated(html, page), want, why)
+        self.assertEqual(s.dated(ld(main) + meta, 'https://[broken'), 'published 2026-11-30',
+                         'a malformed page URL does not raise; it matches nothing named')
+
     def test_sources_carry_their_page_date_and_each_run_keeps_its_evidence(self):
         # S739: FOX29's 12-01 forecast reached the models with no date, and a judge called it
         # "published this week". The page's own metadata date now heads each source's text.
         import tempfile,pathlib
-        self.assertEqual(s.dated('<script>{"datePublished":"2026-12-01T18:07:55-05:00"}</script>'),'published 2026-12-01')
+        self.assertEqual(s.dated('<script type="application/ld+json">{"@type":"NewsArticle","datePublished":"2026-12-01T18:07:55-05:00"}</script>'),'published 2026-12-01')
         self.assertEqual(s.dated('<meta content="2026-11-05T10:00Z" property="article:published_time">'),'published 2026-11-05')
         for html in ['','<meta name="date" content="2026-12-14">','<meta property="article:published_time" content="soon">']:
             self.assertEqual(s.dated(html),'no publish date',html)

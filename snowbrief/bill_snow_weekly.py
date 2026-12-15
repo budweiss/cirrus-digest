@@ -152,24 +152,82 @@ def gather_web(tools=None):
     fetched = select_sources(QUERIES, search_web, fetch)
     # S739: article text often carries no date, so a judge called FOX29's 12-01 forecast
     # "published this week". Each chosen source now carries its page's metadata date.
-    block = "\n\n".join(f"--- SOURCE {i}: {u} ---\n[page metadata: {dated(page_html(u))}]\n{c}"
+    block = "\n\n".join(f"--- SOURCE {i}: {u} ---\n[page metadata: {dated(page_html(u), u)}]\n{c}"
                         for i, (u, c) in enumerate(fetched, 1))
     save_evidence(block)
     return block, [u for u, _ in fetched]
 
 
-_JSONLD_DATE = re.compile(r'"datePublished"\s*:\s*"(\d{4}-\d{2}-\d{2})')
+_JSONLD = re.compile(r"<script[^>]*application/ld\+json[^>]*>(.*?)</script>", re.S | re.I)
+_ARTICLE_TYPES = {"Article", "NewsArticle", "BlogPosting", "ReportageNews", "AnalysisNewsArticle",
+                  "OpinionNewsArticle", "BackgroundNewsArticle", "LiveBlogPosting", "Report",
+                  "TechArticle", "ScholarlyArticle"}
 _META_TAG = re.compile(r"<meta\b[^>]*>", re.I)
 _META_ATTR = re.compile(r'([\w:.-]+)\s*=\s*["\']([^"\']*)["\']')
 _PUBLISHED_KEYS = {"article:published_time", "datepublished", "pubdate", "publish-date",
                    "parsely-pub-date", "og:published_time"}
 
 
-def dated(html):
-    """'published YYYY-MM-DD' from the page's own metadata, else 'no publish date'."""
-    found = _JSONLD_DATE.search(html or "")
-    if found:
-        return "published " + found.group(1)
+def _page_key(u, base=""):
+    """A URL, resolved against the page it came from, reduced to host and path: http/https,
+    www, the host's case, a trailing slash, a query or a #fragment do not make the same page
+    look different. The path keeps its case, because paths can be case-sensitive."""
+    from urllib.parse import urljoin, urlsplit
+    parts = urlsplit(urljoin(base, str(u)))
+    host = parts.netloc.lower()
+    return (host[4:] if host.startswith("www.") else host) + parts.path.rstrip("/")
+
+
+def _jsonld_objects(html):
+    """Every dict inside the page's JSON-LD blocks; a block that does not parse is skipped."""
+    for block in _JSONLD.findall(html or ""):
+        try:
+            stack = [json.loads(block)]
+        except ValueError:
+            continue
+        while stack:
+            o = stack.pop()
+            if isinstance(o, list):
+                stack.extend(o)
+            elif isinstance(o, dict):
+                yield o
+                stack.extend(v for v in o.values() if isinstance(v, (dict, list)))
+
+
+def dated(html, url=""):
+    """'published YYYY-MM-DD' from the page's own metadata, else 'no publish date'.
+
+    S743: only an article-typed JSON-LD object's date counts, and only one that names this
+    page, or names no page at all. A related story, a video or a page wrapper elsewhere in
+    the HTML never supplies the date. Candidates that disagree fall through to the page's
+    meta tags, then to 'no publish date': never a guess."""
+    mine, unnamed = set(), set()
+    try:
+        here = _page_key(url) if url else ""
+    except ValueError:                     # a malformed page URL can match nothing
+        here = ""
+    for o in _jsonld_objects(html):
+        kinds = o.get("@type")
+        kinds = {k for k in (kinds if isinstance(kinds, list) else [kinds]) if isinstance(k, str)}
+        day = re.match(r"\d{4}-\d{2}-\d{2}", str(o.get("datePublished") or ""))
+        if not day or not kinds & _ARTICLE_TYPES:
+            continue
+        main = o.get("mainEntityOfPage")
+        main = [main.get("@id"), main.get("url")] if isinstance(main, dict) else [main]
+        try:
+            names = {_page_key(x, url) for x in [o.get("url"), o.get("@id")] + main
+                     if isinstance(x, str) and x}
+        except ValueError:
+            continue    # a name that does not parse: not this page, and not unnamed either
+        if here and here in names:
+            mine.add(day.group(0))
+        elif not url or not names:
+            unnamed.add(day.group(0))
+    for days in (mine, unnamed):
+        if days:
+            if len(days) == 1:
+                return "published " + days.pop()
+            break
     for tag in _META_TAG.findall(html or ""):
         attrs = {k.lower(): v for k, v in _META_ATTR.findall(tag)}
         key = (attrs.get("property") or attrs.get("name") or attrs.get("itemprop") or "").lower()
