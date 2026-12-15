@@ -21,6 +21,9 @@ import json
 import re
 import subprocess
 import os
+import shutil
+import sys
+import tempfile
 from pathlib import Path
 from datetime import datetime
 from werkzeug.serving import WSGIRequestHandler
@@ -966,6 +969,59 @@ def service_status():
 
 # ── Admin: Deploy ─────────────────────────────────────────────────────────────
 
+_FULL_SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+
+
+def _requested_sha():
+    """The optional ?sha= pin: None when absent, else the stripped value."""
+    sha = request.args.get("sha", "").strip()
+    return sha or None
+
+
+def _pull(sha=None):
+    """Update the CIRRUS checkout. Returns (ok, output, head).
+
+    Without sha: `git pull --ff-only`, exactly as before; head is None.
+    S750 (phase 2 fix 3): with sha, fetch, require that commit on origin/main,
+    fast-forward to exactly it, and report HEAD. A commit pushed after the
+    caller tested its own is then not deployed. ok is False unless HEAD ends
+    up equal to sha, including when the box is already past it.
+    """
+    def git(*args):
+        r = subprocess.run(["git", "-C", str(PROJECT_DIR), *args],
+                           capture_output=True, text=True)
+        return r.returncode, (r.stdout + r.stderr).strip()
+
+    if sha is None:
+        rc, out = git("pull", "--ff-only")
+        return rc == 0, out, None
+    if not _FULL_SHA_RE.match(sha):
+        return False, "refused: sha must be a full 40-character lowercase commit id", None
+    rc, out = git("fetch", "-q", "origin")
+    if rc != 0:
+        return False, f"git fetch failed: {out}", None
+    rc, out = git("merge-base", "--is-ancestor", sha, "origin/main")
+    if rc != 0:
+        return False, f"refused: {sha} is not on origin/main {out}".strip(), None
+    rc, out = git("merge", "--ff-only", sha)
+    rc_head, head = git("rev-parse", "HEAD")
+    head = head if rc_head == 0 else None
+    if rc != 0:
+        return False, out, head
+    if head != sha:
+        return False, (f"{out}\nHEAD is {head}, not the pinned {sha} "
+                       "(already past it?); not deployed as pinned"), head
+    return True, out, head
+
+
+def _pull_reply(ok, output, head, sha):
+    """The reply's pull result; head and pinned appear only for a pinned pull."""
+    reply = {"ok": ok, "output": output}
+    if sha is not None:
+        reply.update(head=head, pinned=sha)
+    return reply
+
+
 @app.route("/admin/deploy", methods=["GET"])
 def deploy():
     """Pull latest from GitHub and optionally restart a service.
@@ -975,17 +1031,15 @@ def deploy():
 
     GET: /admin/deploy?job=com.cirrus.bot&token=<token>
          ?job=none   to skip restart
+         &sha=<40-hex>  optional (S750): deploy exactly that commit and report
+                        it as git.head; see _pull
     """
     require_token()
     job = request.args.get("job", "none").strip()
+    sha = _requested_sha()
 
-    # Pull latest from GitHub
-    git = subprocess.run(
-        ["git", "-C", str(PROJECT_DIR), "pull", "--ff-only"],
-        capture_output=True, text=True
-    )
-    git_output = (git.stdout + git.stderr).strip()
-    git_ok = git.returncode == 0
+    # Pull from GitHub (to exactly `sha` when one is given)
+    git_ok, git_output, head = _pull(sha)
     if git_ok:
         try:
             from runtime_config import check_all
@@ -999,7 +1053,7 @@ def deploy():
     if git_ok and job and job != "none":
         if job not in ALLOWED_SERVICES:
             return jsonify({
-                "git": {"ok": git_ok, "output": git_output},
+                "git": _pull_reply(git_ok, git_output, head, sha),
                 "restart": {"error": f"service not allowed: {job}"}
             }), 400
         r = subprocess.run(
@@ -1013,9 +1067,44 @@ def deploy():
         }
 
     return jsonify({
-        "git": {"ok": git_ok, "output": git_output},
+        "git": _pull_reply(git_ok, git_output, head, sha),
         "restart": restart_info
     })
+
+
+def _cumulus_pull(sha=None):
+    """CUMULUS's half of deploy-all. Returns (ok, output).
+
+    Without sha: `git pull --ff-only`, as before. With sha (already checked by
+    _pull to be 40 hex, so safe in the remote command): fetch, require it on
+    origin/main, fast-forward to exactly it, and require HEAD=<sha>.
+    """
+    if sha is not None and not _FULL_SHA_RE.match(sha):
+        return False, "refused: sha must be a full 40-character lowercase commit id"
+    if sha is None:
+        update = "git pull --ff-only 2>&1 && "
+        report = "echo HEAD=$(git rev-parse --short HEAD)"
+    else:
+        update = (f"git fetch -q origin 2>&1 && "
+                  f"git merge-base --is-ancestor {sha} origin/main && "
+                  f"git merge --ff-only {sha} 2>&1 && ")
+        report = "echo HEAD=$(git rev-parse HEAD)"
+    try:
+        cum = subprocess.run(
+            ["ssh", "-o", "ConnectTimeout=20", "-o", "BatchMode=yes",
+             "buddy@192.168.0.204",
+             "cd /home/buddy/cirrus-digest && " + update +
+             "python3 runtime_config.py --account cumulus-research && " + report],
+            capture_output=True, text=True, timeout=60
+        )
+        out = (cum.stdout + cum.stderr).strip()
+        ok = cum.returncode == 0
+    except subprocess.TimeoutExpired:
+        return False, "timeout reaching cumulus1 (VPN/LAN down?)"
+    if ok and sha is not None and f"HEAD={sha}" not in out.split():
+        ok = False
+        out += f"\nCUMULUS HEAD is not the pinned {sha}; not deployed as pinned"
+    return ok, out
 
 
 @app.route("/admin/deploy-all", methods=["GET"])
@@ -1024,20 +1113,19 @@ def deploy_all():
 
     GET: /admin/deploy-all?job=none&token=<token>
          ?job=com.cirrus.api   optional: restart a CIRRUS service (same allowlist as /deploy)
+         &sha=<40-hex>  optional (S750): both boxes go to exactly that commit
+                        and report it (CIRRUS as cirrus.head, CUMULUS as
+                        HEAD=<sha> in its output); see _pull
     The CUMULUS pull is ff-only and NON-destructive: on any conflict it reports the
     failure without force-resetting local data. Host paths/mailboxes live in
     ignored runtime overlays, and both source configurations are validated.
     """
     require_token()
     job = request.args.get("job", "none").strip()
+    sha = _requested_sha()
 
-    # 1. CIRRUS pull
-    git = subprocess.run(
-        ["git", "-C", str(PROJECT_DIR), "pull", "--ff-only"],
-        capture_output=True, text=True
-    )
-    cirrus_out = (git.stdout + git.stderr).strip()
-    cirrus_ok = git.returncode == 0
+    # 1. CIRRUS pull (to exactly `sha` when one is given)
+    cirrus_ok, cirrus_out, head = _pull(sha)
     if cirrus_ok:
         try:
             from runtime_config import check_all
@@ -1051,7 +1139,7 @@ def deploy_all():
     if cirrus_ok and job and job != "none":
         if job not in ALLOWED_SERVICES:
             return jsonify({
-                "cirrus": {"ok": cirrus_ok, "output": cirrus_out},
+                "cirrus": _pull_reply(cirrus_ok, cirrus_out, head, sha),
                 "restart": {"error": f"service not allowed: {job}"},
                 "cumulus": {"ok": None, "output": "skipped (bad job)"},
             }), 400
@@ -1066,23 +1154,13 @@ def deploy_all():
         }
 
     # 3. CUMULUS pull over the existing CIRRUS->cumulus1 SSH link (ff-only, non-destructive)
-    try:
-        cum = subprocess.run(
-            ["ssh", "-o", "ConnectTimeout=20", "-o", "BatchMode=yes",
-             "buddy@192.168.0.204",
-             "cd /home/buddy/cirrus-digest && git pull --ff-only 2>&1 && "
-             "python3 runtime_config.py --account cumulus-research && "
-             "echo HEAD=$(git rev-parse --short HEAD)"],
-            capture_output=True, text=True, timeout=60
-        )
-        cumulus_out = (cum.stdout + cum.stderr).strip()
-        cumulus_ok = cum.returncode == 0
-    except subprocess.TimeoutExpired:
-        cumulus_out = "timeout reaching cumulus1 (VPN/LAN down?)"
-        cumulus_ok = False
+    if sha is not None and not cirrus_ok:
+        cumulus_ok, cumulus_out = None, "skipped: the pinned CIRRUS pull failed"
+    else:
+        cumulus_ok, cumulus_out = _cumulus_pull(sha)
 
     return jsonify({
-        "cirrus": {"ok": cirrus_ok, "output": cirrus_out},
+        "cirrus": _pull_reply(cirrus_ok, cirrus_out, head, sha),
         "restart": restart_info,
         "cumulus": {"ok": cumulus_ok, "output": cumulus_out},
     })
@@ -1138,20 +1216,78 @@ def upload_config():
         "bytes": len(data["content"])
     })
 
+WRITE_FILE_ALLOWED = ["cirrus_bot.py", "cirrus_daily.py", "cirrus_digest.py",
+                      "cirrus_rag.py", "extract_actions.py", "send_digest.py",
+                      "space_monitor.py", "config/sources.json"]
+
+
+def _write_file_log(filename, nbytes, outcome):
+    """One line per /write/file call in the API's existing log: name and byte
+    count only, never content. A month of no lines is the evidence for
+    retiring the endpoint (S750)."""
+    line = f"{datetime.now().isoformat()} write-file {filename} {nbytes} bytes {outcome}\n"
+    try:
+        log_path = PROJECT_DIR / "logs" / "api-error.log"
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        with open(log_path, "a") as lf:
+            lf.write(line)
+    except OSError as e:
+        print(f"write-file log failed ({type(e).__name__}): {line}",
+              file=sys.stderr, flush=True)
+
+
 @app.route("/write/file/<filename>", methods=["POST"])
 def write_file(filename):
+    """Overwrite one allowlisted program in place.
+
+    S750 (phase 2 fix 2): this wrote live, git-tracked programs with no syntax
+    check, no safe replace and no way back. It is kept because its callers are
+    unknown, but now: Python that does not compile is refused and the old file
+    is left as it was; the new content goes to a temporary file that
+    os.replace() swaps in, so a reader never sees half a file; the previous
+    version is kept beside it as <name>.bak (git-ignored) for rollback; and
+    every call writes one line to logs/api-error.log.
+    """
     require_token()
-    allowed = ["cirrus_bot.py", "cirrus_daily.py", "cirrus_digest.py",
-               "cirrus_rag.py", "extract_actions.py", "send_digest.py",
-               "space_monitor.py", "config/sources.json"]
-    if filename not in allowed:
+    if filename not in WRITE_FILE_ALLOWED:
+        _write_file_log("(name not on the list)", 0, "refused")
         return jsonify({"error": "file not allowed"}), 403
     file_path = PROJECT_DIR / filename
     data = request.get_json()
-    if not data or "content" not in data:
+    if not data or "content" not in data or not isinstance(data["content"], str):
+        _write_file_log(filename, 0, "refused: missing content")
         return jsonify({"error": "missing content"}), 400
-    file_path.write_text(data["content"])
-    return jsonify({"status": "written", "filename": filename})
+    content = data["content"]
+    nbytes = len(content.encode("utf-8", "surrogatepass"))
+    if filename.endswith(".py"):
+        try:
+            compile(content, filename, "exec")
+        except (SyntaxError, ValueError) as e:
+            _write_file_log(filename, nbytes, "refused: does not compile")
+            return jsonify({
+                "error": f"refused: {filename} does not compile "
+                         f"({type(e).__name__}, line {getattr(e, 'lineno', None)}); "
+                         "the old file is unchanged",
+                "filename": filename,
+            }), 400
+    backup = file_path.with_name(file_path.name + ".bak")
+    fd, tmp_name = tempfile.mkstemp(dir=str(file_path.parent),
+                                    prefix=file_path.name + ".", suffix=".bak")
+    try:
+        with os.fdopen(fd, "w") as tf:
+            tf.write(content)
+        if file_path.exists():
+            shutil.copy2(str(file_path), str(backup))
+            shutil.copymode(str(file_path), tmp_name)
+        else:
+            os.chmod(tmp_name, 0o644)
+        os.replace(tmp_name, str(file_path))
+    finally:
+        if os.path.exists(tmp_name):
+            os.unlink(tmp_name)
+    _write_file_log(filename, nbytes, "written")
+    return jsonify({"status": "written", "filename": filename, "bytes": nbytes,
+                    "rollback": backup.name if backup.exists() else None})
 
 # ── Access-log redaction (S67) ────────────────────────────────────────────────
 # require_token() accepts ?token=<api_token>, so the admin token rides in the
