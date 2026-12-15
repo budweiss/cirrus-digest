@@ -43,7 +43,7 @@ LEADS_FILE = OUT / "plus_leads.json"
 XLSX       = HERE / "DE-New-Developments.xlsx"
 
 TO      = "whutchins@knightpropertysvs.com"
-CC      = "Buddy.Weiss@outlook.com"
+CC      = None    # S747: Buddy's address comes from config/owner.json on the box, never this file
 SUBJECT = "New Delaware development leads this week"
 QUIET_MIN_DAYS = 6      # S146: a weekly note, guarded weekly -- see the quiet branch
 
@@ -302,6 +302,12 @@ def _send(body, subject=None, attach=True):
     attach=False for the quiet-week note: nothing changed, so re-attaching the
     same workbook every quiet week would be noise, not service.
     """
+    try:                                      # S747: never send without Buddy copied
+        import owner_cc
+        cc = owner_cc.resolve(CC, DIGEST_DIR)
+    except Exception as e:
+        print(f"REFUSED: no usable owner cc ({type(e).__name__}: config/owner.json) — nothing sent.")
+        return False
     with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as tf:
         tf.write(body)
         bodyfile = tf.name
@@ -310,7 +316,7 @@ def _send(body, subject=None, attach=True):
             TO, subject, bodyfile]
     if attach:
         args.append(str(XLSX))
-    env = dict(os.environ, CC_EMAIL=CC)
+    env = dict(os.environ, CC_EMAIL=cc)
     # run from DIGEST_DIR so send_bid_email's `from send_digest import ...` resolves
     r = subprocess.run(args, cwd=str(DIGEST_DIR), capture_output=True,
                        text=True, env=env)

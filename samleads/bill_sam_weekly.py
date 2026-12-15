@@ -37,7 +37,7 @@ STATE = OUT / "seen.json"
 EXTRACT_URL = ("https://sam.gov/api/prod/fileextractservices/v1/api/download/"
                "Contract%20Opportunities/datagov/ContractOpportunitiesFullCSV.csv?privacy=Public")
 TO = "whutchins@knightpropertysvs.com"
-CC = "Buddy.Weiss@outlook.com"
+CC = None    # S747: Buddy's address comes from config/owner.json on the box, never this file
 JOB = "billsam"
 
 REQUIRED = {"NoticeId", "Title", "Sol#", "Office", "PostedDate", "BaseType", "SetASideCode",
@@ -294,12 +294,18 @@ def _record(ok, note):
 
 
 def _send(subject, body):
+    try:                                      # S747: never send without Buddy copied
+        import owner_cc
+        cc = owner_cc.resolve(CC, DIGEST_DIR)
+    except Exception as e:
+        print(f"REFUSED: no usable owner cc ({type(e).__name__}: config/owner.json) — nothing sent.")
+        return False
     with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as tf:
         tf.write(body)
     try:
         r = subprocess.run([sys.executable, str(DIGEST_DIR / "send_bid_email.py"), TO, subject, tf.name],
                            cwd=str(DIGEST_DIR), capture_output=True, text=True,
-                           env=dict(os.environ, CC_EMAIL=CC))
+                           env=dict(os.environ, CC_EMAIL=cc))
     finally:
         os.unlink(tf.name)
     print(r.stdout + r.stderr)

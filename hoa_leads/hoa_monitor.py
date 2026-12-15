@@ -55,7 +55,7 @@ except Exception:
     ensemble = None
 
 TO    = "whutchins@knightpropertysvs.com"
-CC    = "Buddy.Weiss@outlook.com"
+CC    = None    # S747: Buddy's address comes from config/owner.json on the box, never this file
 TODAY = datetime.now().strftime("%Y-%m-%d")
 
 MAX_X_RESULTS  = 25     # per X query (v2 recent allows up to 100) — read-cap for cost
@@ -475,11 +475,18 @@ def main():
         _rec(dry, True, "no genuine leads")
         return
 
+    try:                                      # S747: never send without Buddy copied
+        import owner_cc
+        cc = owner_cc.resolve(CC, DIGEST_DIR)
+    except Exception as e:
+        print(f"REFUSED: no usable owner cc ({type(e).__name__}: config/owner.json) — nothing sent.")
+        _rec(dry, False, "send failed")
+        return
     subject = f"Delaware HOA leads — {len(leads)} this week ({TODAY})"
     with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as tf:
         tf.write(compose(leads))
         bodyfile = tf.name
-    env = dict(os.environ, CC_EMAIL=CC)
+    env = dict(os.environ, CC_EMAIL=cc)
     r = subprocess.run([sys.executable, str(DIGEST_DIR / "send_bid_email.py"),
                         TO, subject, bodyfile],
                        cwd=str(DIGEST_DIR), capture_output=True, text=True, env=env)
