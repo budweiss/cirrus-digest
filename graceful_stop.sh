@@ -111,14 +111,14 @@ stop_unit() {
     fi
     case "$PLATFORM" in
         cirrus)
-            sudo launchctl bootout "system/$unit" 2>/dev/null
+            sudo /usr/local/bin/cowork-change --by graceful-stop --why "Stop $unit safely before a planned reboot" -- launchctl bootout "system/$unit" 2>/dev/null
             for i in $(seq 1 15); do
                 sudo launchctl print "system/$unit" >/dev/null 2>&1 || { log "  stopped: $unit"; return 0; }
                 sleep 1
             done
             ;;
         cumulus)
-            sudo systemctl stop "$unit" 2>/dev/null
+            sudo /usr/local/bin/cowork-change --by graceful-stop --why "Stop $unit safely before a planned reboot" -- systemctl stop "$unit" 2>/dev/null
             for i in $(seq 1 15); do
                 systemctl is-active --quiet "$unit" || { log "  stopped: $unit"; return 0; }
                 sleep 1
@@ -157,7 +157,7 @@ stop_ollama() {
         target="gui/$uid/com.ollama.serve"
     fi
     log "  ollama: stopping $target"
-    sudo launchctl bootout "$target" 2>/dev/null || launchctl bootout "$target" 2>/dev/null
+    sudo /usr/local/bin/cowork-change --by graceful-stop --why "Stop local model service before a planned reboot" -- launchctl bootout "$target" 2>/dev/null
     sleep 2
     if pgrep -f "ollama serve" >/dev/null 2>&1; then
         log "  !! WOULD NOT STOP: com.ollama.serve"

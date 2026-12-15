@@ -47,6 +47,7 @@ from pathlib import Path
 # reason: an unexplained exception here is how a real duplicate gets waved
 # through. These are not "projects" -- they are each box watching itself.
 ALLOWED_BOTH = {
+    "china-outbound-block": "S752: each host enforces its own outbound firewall; another host cannot block its local traffic",
     "modelhealth": "each box checks the health of ITS OWN model endpoints",
     "cloudflaredupdate": ("S515: each box upgrades ITS OWN tunnel connector, an "
                           "hour apart, so the two tunnels never restart together"),
@@ -380,6 +381,13 @@ cumulus cirrus-gone.timer       client  04:00   live
        any("ON BOTH" in x and "modelhealth" in x for x in p), False)
     ck("...but is explained in notes",
        any("both-ok" in x and "modelhealth" in x for x in n), True)
+    for key, allowed in (("china-outbound-block", True), ("china-other", False)):
+        pairs = [dict(host=h, unit=u, key=key, schedule="always-on", live=True)
+                 for h, u in (("cirrus", "com.cowork." + key),
+                              ("cumulus", "cowork-" + key + ".service"))]
+        issues, notes = check([], pairs)
+        ck("per-host firewall exception is narrow: " + key,
+           any("ON BOTH" in x for x in issues), not allowed)
     # A client job on CIRRUS is the move-to-CUMULUS candidate...
     ck("client job on cirrus flagged as candidate",
        any("placement" in x and "clientjob" in x for x in n), True)
@@ -551,6 +559,7 @@ def watch_keys(key: str):
 # Scheduled jobs that deliberately have no ledger entry, each with the reason.
 # An exemption must say WHY, so it can be argued with later.
 EXEMPT = {
+    "china-egress-alerts": "S752: CUMULUS cirrus-egress-watchdog.timer checks CIRRUS job loading, dated completion and delivery every five minutes; reciprocal CIRRUS watcher checks that watchdog heartbeat",
     "modelbenchmark": "S612: daily 07:20 report checks numeric benchmark receipt age <=35 minutes, latest failure and separate synthetic traffic; owning-host bounds cap inference",
     "model-benchmark-cumulus1": "S612: daily report checks native benchmark receipt freshness/failure; activity skips expected, test calls separate from workload",
     "model-benchmark-cumulus2": "S612: daily report checks native benchmark receipt freshness/failure; generation-guarded counters overlap, tests separate",
@@ -688,6 +697,10 @@ def coverage_selftest() -> bool:
     for unit in ('cowork-model-benchmark-cumulus1.timer','cowork-model-benchmark-cumulus2.timer'):
         ck('benchmark daily-report monitoring '+unit,
            not coverage([row('cumulus',unit,'*-*-* *:07,22,37,52:00 America/New_York')],watched=set())[0])
+    ck("daily traffic alert has a separate verified cross-host watchdog",
+       not coverage([row("cirrus", "com.cowork.china-egress-alerts", "08:00")], watched=set())[0])
+    ck("another traffic job is not silently exempted",
+       bool(coverage([row("cirrus", "com.cowork.china-other", "08:00")], watched=set())[0]))
     ck("every exemption states a reason",
        all(isinstance(v, str) and len(v) > 20 for v in EXEMPT.values()))
     un, _ = coverage([row("cumulus", "cirrus-rebootmonthly.timer", "*-*-15 08:15:00")],
