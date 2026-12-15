@@ -18,8 +18,8 @@ FILE is a JSON list of {"host", "record": [route, field, index], "assessment":
 [{"SYSTEM_INSTRUCTIONS", "INPUT", "NEW", "explanation"}, one per case]}; each quote
 must appear in that case's evidence.
 
-Guards: protected routes are refused, so medical, client and private content never
-reaches the operator's session; only records the newest audit of a packet under 20 h
+Guards: protected routes, and any record whose evidence carries private workflow input,
+are refused, so medical, client and private content never reaches the operator's session; only records the newest audit of a packet under 20 h
 old left pending; every row must pass evidence_check before anything is written; an
 operator row already in the packet is never replaced; the rerun holds the review lock.
 """
@@ -46,6 +46,25 @@ FIELDS = ("SYSTEM_INSTRUCTIONS", "INPUT", "NEW", "PRIOR")
 
 def protected(route):
     return route.startswith(PROTECTED)
+
+
+def private_evidence(packet, key):
+    """True when a fixture of this record carries private workflow input, which only
+    owned reviewers may read (business_idea_ideate._private_requirement_gate). Unreadable
+    evidence counts as private."""
+    try:
+        item = [i for i in json.loads((packet / "decisions.json").read_text())["records"]
+                if (i["route"], i["field"], i["index"]) == tuple(key)][0]
+        rows = json.loads((packet / item["evidence_file"]).read_text())
+        return any("private_workflow_input" in r or "private_workflow_version" in r for r in rows
+                   if (r.get("route"), r.get("field"), r.get("index")) == tuple(key))
+    except (OSError, ValueError, KeyError, IndexError, TypeError):
+        return True
+
+
+def off_limits(packet, key):
+    """Protected route, or private workflow input: never read in the operator's session."""
+    return protected(key[0]) or private_evidence(packet, key)
 
 
 def packet_for(host, root=None):
@@ -115,6 +134,8 @@ def build(spec, by, packets, registries):
             raise ValueError(where + ": protected route; it stays out of the operator review")
         if packets[host] is None:
             raise ValueError(where + ": no %s packet under %d h old" % (host, FRESH_H))
+        if private_evidence(packets[host], key):
+            raise ValueError(where + ": private workflow input (protected); it stays out of the operator review")
         if key not in pending(packets[host]):
             raise ValueError(where + ": not left pending by the newest review of " + packets[host].name)
         if (host, key) in seen:
@@ -208,14 +229,15 @@ def main(argv=None):
             keys = pending(packet)
             print("%s: %s, %d pending" % (host, packet.name, len(keys)))
             for key in keys:
-                if protected(key[0]):
+                if off_limits(packet, key):
                     print("  %s %s[%d]: protected, left for Buddy" % key)
                 else:
                     print("  %s %s[%d]: %d case(s)" % (key + (len(cases_for(packet, key)),)))
         return 0
     if a[0] in ("show", "grep"):
         host, key = a[1], (a[2], a[3], int(a[4]))
-        if protected(key[0]) or packets.get(host) is None or key not in pending(packets[host]):
+        if (protected(key[0]) or packets.get(host) is None or key not in pending(packets[host])
+                or off_limits(packets[host], key)):
             print("refused: protected, no fresh packet, or not pending")
             return 1
         ev = [evidence(c) for c in cases_for(packets[host], key)]

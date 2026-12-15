@@ -113,6 +113,31 @@ class OperatorTest(unittest.TestCase):
         self.assertIn("foundation:alopecia-brief evaluations[0]: protected, left for Buddy", printed)
         self.assertNotIn("answer", printed)          # no case text from a protected record
 
+    def test_private_workflow_input_is_protected_whatever_the_route(self):
+        run = self.packet / "run-anthropic.json"
+        rows = json.loads(run.read_text())
+        rows[0]["private_workflow_input"] = "owned-reviewer-only context"
+        run.write_text(json.dumps(rows))
+        key = ("foundation:test", "evaluations", 0)
+        self.assertFalse(op.protected(key[0]))
+        self.assertTrue(op.off_limits(self.packet, key))
+        with self.assertRaisesRegex(ValueError, "private workflow input"):
+            self.build(self.spec())
+        with patch.object(op, "packet_for", side_effect=lambda h, r=None: self.packet if h == "cumulus" else None), \
+             patch("builtins.print") as out:
+            self.assertEqual(op.main(["show", "cumulus", "foundation:test", "evaluations", "0", "0", "INPUT"]), 1)
+            self.assertEqual(op.main(["grep", "cumulus", "foundation:test", "evaluations", "0", "0", "INPUT", "."]), 1)
+            self.assertEqual(op.main(["list"]), 0)
+        printed = "\n".join(str(c.args[0]) for c in out.call_args_list)
+        self.assertIn("foundation:test evaluations[0]: protected, left for Buddy", printed)
+        self.assertNotIn("owned-reviewer-only", printed)
+        del rows[0]["private_workflow_input"]
+        rows[0]["private_workflow_version"] = "public-generation-private-review-v1"
+        run.write_text(json.dumps(rows))
+        self.assertTrue(op.private_evidence(self.packet, key))   # the version marker alone counts
+        run.unlink()                                        # unreadable evidence fails closed
+        self.assertTrue(op.private_evidence(self.packet, key))
+
     def test_refusals(self):
         bad = {
             "not pending": self.spec(record=["foundation:test", "evaluations", 1]),
