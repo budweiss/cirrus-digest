@@ -1,11 +1,38 @@
 """Deterministic private-chat controls; no raw evidence, LLM or shell input."""
 import json
+import fcntl
+import os
 from pathlib import Path
 import re
 import subprocess
 
 COMMANDS={'/netstatus','/incidents','/controls','/block','/pause','/resume'}
 HOSTS={'R':'cirrus','1':'cumulus1','2':'cumulus2'}
+CACHE=Path.home()/'Library/Application Support/network-controls-telegram'
+
+
+def once(message_id, command, action):
+    if type(message_id) is not int or message_id<=0:return 'Missing message identity; no action taken.'
+    CACHE.mkdir(mode=0o700,parents=True,exist_ok=True)
+    with (CACHE/'lock').open('a') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        path=CACHE/'requests.json'
+        try:
+            ledger=json.loads(path.read_text()) if path.exists() else {}
+            if not isinstance(ledger,dict):raise ValueError()
+            key=str(message_id)
+            if key in ledger:
+                previous=ledger[key]
+                return previous['reply'] if previous['command']==command else 'Message identity conflict; no action taken.'
+            def save():
+                tmp=path.with_suffix('.tmp')
+                with tmp.open('w') as f:
+                    os.chmod(tmp,0o600);json.dump(ledger,f);f.flush();os.fsync(f.fileno())
+                tmp.replace(path)
+            ledger[key]={'command':command,'reply':'Previous request outcome is uncertain. Check /controls before sending a new command.'}
+            save()
+            reply=action();ledger[key]['reply']=reply;save();return reply
+        except Exception:return 'Control request needs local review; no automatic retry. Check /controls.'
 
 
 def request(host, args):
@@ -50,4 +77,6 @@ def handle(message, chat_id, allowed_id, call=request):
     valid=(len(parts) in (2,3) and re.fullmatch(r'[R12]'+('A' if verb=='resume' else 'I')+r'[a-f0-9]{10}',parts[1])
            and (len(parts)==2 or (verb=='resume' and parts[2]=='confirm')))
     if not valid:return 'Use /'+verb+' <'+('action' if verb=='resume' else 'incident')+' ID>'+(' [confirm]' if verb=='resume' else '')+'. Get IDs with /incidents or /controls.'
-    return render(call(HOSTS[parts[1][0]],[verb]+parts[1:]))
+    action=lambda:render(call(HOSTS[parts[1][0]],[verb]+parts[1:]))
+    if verb=='resume' and len(parts)==2:return action()
+    return once(message.get('message_id'),' '.join(parts),action)
