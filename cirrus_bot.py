@@ -507,6 +507,12 @@ def cmd_help():
     return """🤖 *CIRRUS Bot — Available Commands*
 
 /status — CIRRUS status and last digest times
+/netstatus — blocking, evidence collection and incident-control health
+/incidents — identified Python incidents (sanitized IDs only)
+/block <incident ID> — block that incident destination on its server
+/pause <incident ID> — pause an exactly matched managed job
+/controls — list manual blocks and pauses
+/resume <action ID> — preview restoration; repeat with confirm to apply
 /disk — disk usage and file counts
 /daily — run daily digest now
 /weekly — run weekly digest now
