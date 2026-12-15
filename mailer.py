@@ -21,6 +21,7 @@ and nothing more.
 """
 
 import mimetypes
+import re
 import smtplib
 from email import encoders
 from email.mime.base import MIMEBase
@@ -110,6 +111,52 @@ def _attach_file(msg, path):
     msg.attach(part)
 
 
+def _abort(s, code):
+    """Abandon the transaction, as smtplib.sendmail does; best effort only."""
+    try:
+        s.close() if code == 421 else s.rset()
+    except Exception:
+        pass
+
+
+def _send_all_or_nothing(s, from_email, recipients, text):
+    """Transmit only after EVERY envelope recipient (To and Cc) is accepted.
+
+    S747. smtplib.sendmail transmits DATA as soon as one recipient is accepted
+    and merely returns the refused ones. By then the mail is out, so the send
+    can no longer be failed without a retry duplicating it (S737), and a
+    refused cc -- Buddy on a client report -- was silently missing while the
+    caller stamped the send as delivered. This is sendmail's dialogue with one
+    change: any refusal sends RSET instead of DATA and raises, so nothing
+    reaches anybody and the caller's failure and retry path runs.
+    """
+    # Encode first, as sendmail does: an unencodable message fails before any
+    # SMTP transaction starts.
+    payload = re.sub(r"(?:\r\n|\n|\r(?!\n))", "\r\n", text).encode("ascii")
+    s.ehlo_or_helo_if_needed()
+    opts = (["size=%d" % len(payload)]
+            if s.does_esmtp and s.has_extn("size") else [])
+    code, resp = s.mail(from_email, opts)
+    if code != 250:
+        _abort(s, code)
+        raise smtplib.SMTPSenderRefused(code, resp, from_email)
+    refused = {}
+    for r in recipients:
+        code, resp = s.rcpt(r)
+        if code not in (250, 251):
+            refused[r] = (code, resp)
+        if code == 421:
+            _abort(s, code)
+            raise smtplib.SMTPRecipientsRefused(refused)
+    if refused or not recipients:
+        _abort(s, 0)
+        raise smtplib.SMTPRecipientsRefused(refused)
+    code, resp = s.data(payload)
+    if code != 250:
+        _abort(s, code)
+        raise smtplib.SMTPDataError(code, resp)
+
+
 def build(from_email, to, subject, body, cc=None, html=None,
           attachments=None, from_name=True, creds=None):
     """Compose the message. Separated from the send so a caller (and the
@@ -185,12 +232,14 @@ def send(from_email, password, to, subject, body, cc=None, html=None,
             for a in _as_list(attachments):
                 log(f"  Attachment: {Path(a).name}")
         return True
-    # S737: `delivered` turns True the moment sendmail returns, i.e. the
-    # server has taken the message. Nothing after that point may report the
+    # S737: `delivered` turns True the moment the server accepts the DATA,
+    # i.e. it has taken the message. Nothing after that point may report the
     # send as failed: callers that retry on False (or on an exception) would
-    # send a duplicate to people who already have it. Two such cases existed:
-    # a partial recipient refusal (S417 raised it on purpose) and a non-221
-    # QUIT reply, which `with smtplib.SMTP` raises from __exit__.
+    # send a duplicate to people who already have it -- e.g. a non-221 QUIT
+    # reply, which `with smtplib.SMTP` raises from __exit__.
+    # S747: a recipient refusal can no longer happen after that point.
+    # _send_all_or_nothing checks every recipient first and raises before
+    # DATA, so a refused cc is a failed send with nothing transmitted.
     delivered = False
     try:
         with smtplib.SMTP(SMTP_SERVER, SMTP_PORT, timeout=SMTP_TIMEOUT) as s:
@@ -198,15 +247,8 @@ def send(from_email, password, to, subject, body, cc=None, html=None,
             s.starttls()
             s.ehlo()
             s.login(from_email, password)
-            refused = s.sendmail(from_email, recipients, msg.as_string())
+            _send_all_or_nothing(s, from_email, recipients, msg.as_string())
             delivered = True
-            if refused and log:
-                # SMTP may accept one recipient while refusing another. Name
-                # the refused ones in the log; do not claim they got it, and do
-                # not fail the send, which would re-send to the accepted ones.
-                accepted = [r for r in recipients if r not in refused]
-                log(f"mail send PARTIAL: delivered to {', '.join(accepted)}; "
-                    f"REFUSED by the server: {', '.join(refused)}")
     except Exception as e:
         if not delivered:
             if log:

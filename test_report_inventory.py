@@ -35,9 +35,12 @@ class InventoryTests(unittest.TestCase):
         import mailer
         with tempfile.TemporaryDirectory() as d, patch.object(promises, 'LEDGER', Path(d)/'ledger'):
             with patch('smtplib.SMTP') as smtp, patch.object(promise_detect, 'detect_promise', side_effect=AssertionError('no model')):
-                smtp.return_value.__enter__.return_value.sendmail.return_value = {}
+                s = smtp.return_value.__enter__.return_value
+                # S747: mailer runs MAIL/RCPT/DATA itself so a refused
+                # recipient stops the send before DATA.
+                s.mail.return_value = s.rcpt.return_value = s.data.return_value = (250, b'ok')
                 self.assertTrue(mailer.send('sender@example.com', 'synthetic', 'test@example.com', SUBJECT, BODY, client='test'))
-                smtp.return_value.__enter__.return_value.sendmail.assert_called_once()
+                s.data.assert_called_once()
             self.assertTrue(promises.is_inventory_thread('test', SUBJECT))
             self.assertEqual(promises.list_promises(), [])
 
