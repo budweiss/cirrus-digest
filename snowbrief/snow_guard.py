@@ -66,6 +66,15 @@ def admission_problems(route, health, candidates, *, system, judge_system, contr
     return problems
 
 
+def cc_problem(bs):
+    """S746: Monday's send needs Buddy's cc from config/owner.json; without it the send is refused."""
+    try:
+        bs.resolve_cc()
+        return None
+    except Exception as exc:
+        return f"Buddy's cc address unavailable ({type(exc).__name__}: config/owner.json)"
+
+
 def preflight(notify, when=None):
     when = when or next_monday_0400()
     try:
@@ -85,6 +94,14 @@ def preflight(notify, when=None):
                                       contract=contract, when=when.timestamp())
     except Exception as exc:
         problems = [f"pre-flight could not replay admission ({type(exc).__name__})"]
+    try:
+        sys.path.insert(0, str(HERE))
+        import bill_snow_weekly as BS
+        cc = cc_problem(BS)
+    except Exception as exc:
+        cc = f"could not check Buddy's cc address ({type(exc).__name__})"
+    if cc:
+        problems.append(cc)
     if problems:
         notify(f"SNOW pre-flight: Monday {when:%m-%d %H:%M} report would be refused -- "
                + "; ".join(problems) + ". Fix before 04:00 (snowbrief/snow_guard.py).")
@@ -178,6 +195,11 @@ def selftest():
         raise ValueError("expired")
     ck("admission raising is a problem, not a crash", admission_problems(route, health, boom, **kw))
     sick = [dict(health[0]), dict(health[1], healthy=False)]
+    from types import SimpleNamespace as NS
+    def no_file():
+        raise FileNotFoundError("config/owner.json")
+    ck("a missing owner cc file is a problem", "cc address unavailable" in (cc_problem(NS(resolve_cc=no_file)) or ""))
+    ck("a configured owner cc is no problem", cc_problem(NS(resolve_cc=lambda: "x@example.invalid")) is None)
     ck("an unhealthy provider is reported", any("kimi" in p for p in admission_problems(route, sick, admit_all, **kw)))
 
     today = "2026-11-02"

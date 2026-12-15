@@ -78,7 +78,27 @@ def _local_hint():
         return None
 
 TO      = "whutchins@knightpropertysvs.com"
-CC      = "Buddy.Weiss@outlook.com"
+CC      = None    # S746: tests set this; otherwise owner_cc() reads Buddy's address on the box
+
+
+def owner_cc():
+    """S746: Buddy's cc address, from config/owner.json on the box (mode 600, git-ignored),
+    never written in this file. Read at call time from DIGEST_DIR, so tests that point
+    DIGEST_DIR at scratch never reach the live file (T32)."""
+    return json.loads((DIGEST_DIR / "config" / "owner.json").read_text()).get("email")
+
+
+_MAILBOX = re.compile(r"[^@\s,;<>\"']+@[^@\s,;<>\"']+\.[^@\s,;<>\"'.]+")
+
+
+def resolve_cc():
+    """The cc for a live send: CC when a test sets it, else owner_cc(). Raises unless the result
+    is exactly one plausible mailbox, so Bill's report is never sent without Buddy copied."""
+    cc = CC or owner_cc()
+    if not isinstance(cc, str) or not _MAILBOX.fullmatch(cc.strip()):
+        raise RuntimeError("no usable owner cc address")
+    return cc.strip()
+
 TODAY   = datetime.now().strftime("%Y-%m-%d")
 
 
@@ -730,6 +750,20 @@ def main():
             _rec(dry, True, build_note({"suppressed": True}))
             return 0
 
+    # S746: Buddy's cc comes from the box's private config. Check it BEFORE decide() (web
+    # research + model calls) and fail loudly: a report to Bill never goes out without Buddy.
+    try:
+        cc = resolve_cc()
+    except Exception as exc:
+        cc = None
+        print(f"cc for a live send: MISSING ({type(exc).__name__}: config/owner.json)")
+        if not dry:
+            print("REFUSED: nothing decided, nothing sent.")
+            _rec(dry, False, build_note({"sent": False}))
+            return 1
+    else:
+        print("cc for a live send: configured")
+
     data, urls = decide()
     material = (not _run_failed(data) and validate_decision(data)
                 and data["material_change"] is True)
@@ -766,7 +800,7 @@ def main():
     with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as tf:
         tf.write(data.get("email_body") or "")
         bodyfile = tf.name
-    env = dict(os.environ, CC_EMAIL=CC)
+    env = dict(os.environ, CC_EMAIL=cc)
     r = subprocess.run([sys.executable, str(DIGEST_DIR / "send_bid_email.py"),
                         TO, data.get("email_subject") or f"Snow outlook update ({TODAY})",
                         bodyfile],

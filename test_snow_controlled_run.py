@@ -84,6 +84,43 @@ class ControlledSnow(unittest.TestCase):
         self.assertIn('duplicate send suppressed', self.record.call_args.args[2])
         self.assertEqual(len(list((self.root/'out').iterdir())), 1)
 
+    # S746: Buddy's cc comes from config/owner.json under DIGEST_DIR (scratch here), never the file.
+    def owner_file(self, email):
+        (self.root / 'config').mkdir(exist_ok=True)
+        (self.root / 'config' / 'owner.json').write_text('{"email": "%s"}' % email)
+
+    def test_live_send_takes_cc_from_the_owner_file(self):
+        self.stack.enter_context(patch.object(snow, 'CC', None))
+        self.owner_file('owner@example.invalid')
+        text = self.run_job()
+        self.assertIn('cc for a live send: configured', text)
+        self.assertEqual(self.sender.call_count, 1)
+        self.assertEqual(self.sender.call_args.kwargs['env']['CC_EMAIL'], 'owner@example.invalid')
+
+    def test_missing_owner_cc_refuses_before_deciding(self):
+        self.stack.enter_context(patch.object(snow, 'CC', None))
+        for setup in (lambda: None, lambda: self.owner_file(''), lambda: self.owner_file('@'),
+                      lambda: self.owner_file('a@b'), lambda: self.owner_file('two@x.invalid, more@x.invalid'),
+                      lambda: (self.root / 'config' / 'owner.json').write_text('{"email": ["x@y.invalid"]}'),
+                      lambda: self.stack.enter_context(patch.object(snow, 'CC', '   '))):
+            self.decide.reset_mock(); self.sender.reset_mock(); self.record.reset_mock()
+            setup()
+            text = self.run_job()
+            self.assertIn('REFUSED', text)
+            self.assertEqual(self.exit_code, 1)
+            self.decide.assert_not_called()
+            self.sender.assert_not_called()
+            self.assertEqual(self.record.call_args.args, (False, False, 'send failed'))
+            self.assertIsNone(send_guard.already_sent_today('billsnow'))
+
+    def test_dry_run_reports_a_missing_cc_without_failing(self):
+        self.stack.enter_context(patch.object(snow, 'CC', None))
+        text = self.run_job(dry=True)
+        self.assertIn('cc for a live send: MISSING', text)
+        self.assertIn('DRY RUN', text)
+        self.assertEqual(self.exit_code, 0)
+        self.sender.assert_not_called()
+
     def test_failed_delivery_leaves_no_receipt_and_retries_once(self):
         self.sender.return_value.returncode = 1
         self.run_job()
