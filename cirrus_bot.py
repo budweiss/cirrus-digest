@@ -2397,6 +2397,9 @@ def handle_approval_reply(text: str, chat_id: str) -> str:
 def handle_message(message, chat_id):
     text = message.get("text", "").strip()
     cmd  = text.lower().split()[0] if text else ""
+    if cmd in ("/netstatus", "/incidents", "/controls", "/block", "/pause", "/resume"):
+        import bot_network_controls
+        return bot_network_controls.handle(message, chat_id, ALLOWED_ID)
     if cmd in ("/work", "/workpublic", "/reply", "/workstatus"):
         import bot_workflow
         return bot_workflow.handle(message, chat_id, root=PROJECT_DIR, allowed_id=ALLOWED_ID)
