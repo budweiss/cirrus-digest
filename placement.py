@@ -47,6 +47,7 @@ from pathlib import Path
 # reason: an unexplained exception here is how a real duplicate gets waved
 # through. These are not "projects" -- they are each box watching itself.
 ALLOWED_BOTH = {
+    "short-python": "S755: each host attributes its own short-lived Python connections; another host cannot observe its local processes and sockets",
     "network-controls": "S755: each host enforces its own incident network controls; another host cannot enforce its local firewall state",
     "china-outbound-block": "S752: each host enforces its own outbound firewall; another host cannot block its local traffic",
     "modelhealth": "each box checks the health of ITS OWN model endpoints",
@@ -383,7 +384,8 @@ cumulus cirrus-gone.timer       client  04:00   live
     ck("...but is explained in notes",
        any("both-ok" in x and "modelhealth" in x for x in n), True)
     for key, allowed in (("china-outbound-block", True), ("china-other", False),
-                         ("network-controls", True), ("network-other", False)):
+                         ("network-controls", True), ("network-other", False),
+                         ("short-python", True), ("short-python-other", False)):
         pairs = [dict(host=h, unit=u, key=key, schedule="always-on", live=True)
                  for h, u in (("cirrus", "com.cowork." + key),
                               ("cumulus", "cowork-" + key + ".service"))]
