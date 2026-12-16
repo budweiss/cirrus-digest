@@ -563,6 +563,11 @@ def watch_keys(key: str):
 # Scheduled jobs that deliberately have no ledger entry, each with the reason.
 # An exemption must say WHY, so it can be argued with later.
 EXEMPT = {
+    "archive-maintenance-daily": "S760: independent Cumulus1 ten-minute watchdog checks loaded schedules, failures and calendar deadlines; CIRRUS reciprocal checks watchdog enabled/active heartbeat and delivery",
+    "archive-maintenance-weekly": "S760: independent Cumulus1 ten-minute watchdog checks loaded schedules, failures and calendar deadlines; CIRRUS reciprocal checks watchdog enabled/active heartbeat and delivery",
+    "archive-maintenance-monthly": "S760: independent Cumulus1 ten-minute watchdog checks loaded schedules, failures and calendar deadlines; CIRRUS reciprocal checks watchdog enabled/active heartbeat and delivery",
+    "archive-maintenance-reciprocal": "S760: independent Cumulus1 ten-minute watchdog checks loaded schedules, failures and calendar deadlines; CIRRUS reciprocal checks watchdog enabled/active heartbeat and delivery",
+    "archive-maintenance-watchdog": "S760: independent Cumulus1 ten-minute watchdog checks loaded schedules, failures and calendar deadlines; CIRRUS reciprocal checks watchdog enabled/active heartbeat and delivery",
     "china-egress-alerts": "S752: CUMULUS cirrus-egress-watchdog.timer checks CIRRUS job loading, dated completion and delivery every five minutes; reciprocal CIRRUS watcher checks that watchdog heartbeat",
     "modelbenchmark": "S612: daily 07:20 report checks numeric benchmark receipt age <=35 minutes, latest failure and separate synthetic traffic; owning-host bounds cap inference",
     "model-benchmark-cumulus1": "S612: daily report checks native benchmark receipt freshness/failure; activity skips expected, test calls separate from workload",
