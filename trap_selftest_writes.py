@@ -147,6 +147,43 @@ def _patched_safe_attrs(fn, safe_names, safe_attrs) -> set:
     return out
 
 
+def _setup_patched_targets(cls) -> set:
+    """Started setUp patches apply only to this class and exact module target."""
+    out = set()
+    attrs = _class_temp_attrs(cls)
+    for fn in cls.body:
+        if not isinstance(fn, ast.FunctionDef) or fn.name != "setUp":
+            continue
+        safe = _safe_names(fn)
+        assigned = {}
+        # Only unconditional setup statements prove a patch is active.
+        for stmt in fn.body:
+            if isinstance(stmt, ast.Assign):
+                for target in stmt.targets:
+                    assigned[ast.unparse(target)] = stmt.value
+            if not isinstance(stmt, ast.Expr):
+                continue
+            call = stmt.value
+            if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
+                    and call.func.attr == "start"):
+                continue
+            patch_call = assigned.get(ast.unparse(call.func.value), call.func.value)
+            if not _patched_safe_attrs(patch_call, safe, attrs):
+                continue
+            if not (isinstance(patch_call, ast.Call)
+                    and isinstance(patch_call.func, ast.Attribute)
+                    and patch_call.func.attr == "object"
+                    and getattr(patch_call.func.value, "id", "") == "patch"
+                    and len(patch_call.args) >= 3
+                    and isinstance(patch_call.args[1], ast.Constant)
+                    and isinstance(patch_call.args[1].value, str)):
+                continue
+            out.add(ast.dump(ast.Attribute(value=patch_call.args[0],
+                                           attr=patch_call.args[1].value,
+                                           ctx=ast.Load())))
+    return out
+
+
 def _target_src(call) -> str:
     if isinstance(call.func, ast.Attribute):
         return ast.dump(call.func.value)
@@ -160,6 +197,13 @@ def check_file(path: Path) -> list:
         return []
     hits = []
     temp_attrs = _class_temp_attrs(tree)
+    setup_targets = {}
+    for cls in ast.walk(tree):
+        if isinstance(cls, ast.ClassDef):
+            targets = _setup_patched_targets(cls)
+            for method in cls.body:
+                if isinstance(method, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    setup_targets[method] = targets
     for fn in ast.walk(tree):
         if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
@@ -194,6 +238,8 @@ def check_file(path: Path) -> list:
             if not is_write:
                 continue
             src = _target_src(node) + ast.dump(node)
+            if any(target in src for target in setup_targets.get(fn, ())):
+                continue
             if any(m in src for m in TEMP_MARKERS):
                 continue
             if any(f"id='{n}'" in src for n in safe):
@@ -242,6 +288,28 @@ def selftest() -> bool:
     lines = sorted(x[0] for x in h)
     ck("for loop over a temp-derived iterable is safe (S366)", 21 not in lines)
     ck("...but over a live literal is still a hit (S366)", 24 in lines)
+    setup_unit = (
+        "from pathlib import Path\nimport tempfile\nfrom unittest.mock import patch\n"
+        "import mod, other\nclass T:\n    def setUp(self):\n"
+        "        self.tmp = tempfile.TemporaryDirectory()\n"
+        "        p = patch.object(mod, 'CACHE', Path(self.tmp.name))\n"
+        "        p.start()\n"
+        "    def test_a(self):\n        mod.CACHE.write_text('x')\n"
+        "    def test_b(self):\n        mod.CACHE.write_text('x')\n")
+    ck("started setUp temp patch is safe in every class test", not hits_for(setup_unit))
+    ck("chained setUp temp patch is safe", not hits_for(setup_unit.replace(
+        "p = patch.object(mod, 'CACHE', Path(self.tmp.name))\n        p.start()",
+        "patch.object(mod, 'CACHE', Path(self.tmp.name)).start()")))
+    ck("setUp literal live patch still hits both writes", len(hits_for(
+        setup_unit.replace("Path(self.tmp.name)", "Path('/etc/live')"))) == 2)
+    ck("unstarted setUp patch still hits", len(hits_for(
+        setup_unit.replace("        p.start()\n", ""))) == 2)
+    ck("unpatched attribute still hits", len(hits_for(setup_unit.replace(
+        "mod.CACHE.write_text", "mod.OTHER.write_text"))) == 2)
+    ck("same attribute on another module still hits", len(hits_for(setup_unit.replace(
+        "mod.CACHE.write_text", "other.CACHE.write_text"))) == 2)
+    ck("setUp patch does not leak to another class", len(hits_for(setup_unit +
+        "class U:\n    def test_a(self):\n        mod.CACHE.write_text('x')\n")) == 1)
     print("\n%s" % ("PASS" if ok else "FAIL"))
     return ok
 
