@@ -420,9 +420,12 @@ def selftest():
         print("  PASS rm -rf guard rejects every unexpected path")
 
     # --- verify_on_cumulus's decision logic, with the network faked ---------
-    real_scratch, real_run, real_copy = _make_scratch, _remote_run, _copy_patched
+    real_scratch, real_run, real_copy, real_cleanup = (
+        _make_scratch, _remote_run, _copy_patched, _cleanup)
     g = globals()
     try:
+        # S765: synthetic paths must never reach real remote cleanup.
+        g["_cleanup"] = lambda scratch: None
         with tempfile.TemporaryDirectory() as td:
             wt = Path(td)
             (wt / "m.py").write_text(
@@ -479,8 +482,8 @@ def selftest():
                r["ok"] is True and r["ran"] == "cumulus(unreachable)"
                and not r["checked"])
     finally:
-        g["_make_scratch"], g["_remote_run"], g["_copy_patched"] = (
-            real_scratch, real_run, real_copy)
+        g["_make_scratch"], g["_remote_run"], g["_copy_patched"], g["_cleanup"] = (
+            real_scratch, real_run, real_copy, real_cleanup)
 
     print(f"\n  {ok} passed, {fail} failed")
     return 1 if fail else 0
