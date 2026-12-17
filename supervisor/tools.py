@@ -770,7 +770,7 @@ GATE_LEASE_NAME = "telewarden-lease"
 GATE_OFF_NAME = "telegram-gate-off"
 LEASE_MAX_S = 20 * 60            # Telewarden passes every 5 minutes
 SUMMARY_MAX = 4000
-ALERT_CLIENTS = {"bill", "alyssa", "aggie", "justin", "rcw"}
+ALERT_CLIENTS = {"bill", "alyssa", "aggie", "justin", "rob", "rcw"}
 ALERT_REPEAT_S = 7 * 86400       # one alert per incident per week
 ALERTS_PER_DAY = 2
 
@@ -863,7 +863,7 @@ def alert_buddy(message: str, incident: str, client: str) -> str:
                      if time.strftime("%Y-%m-%d", time.localtime(v)) == today)
     why = (None if text and key and who in ALERT_CLIENTS else
            "alert_buddy needs a message, an incident name and the affected client "
-           "(Bill, Alyssa, Aggie, Justin or RCW)")
+           "(Bill, Alyssa, Aggie, Justin, Rob or RCW)")
     if why is None and key in alerts:
         why = ("this incident was already alerted on "
                + time.strftime("%m-%d %H:%M", time.localtime(alerts[key])))

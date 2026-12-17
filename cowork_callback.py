@@ -14,7 +14,7 @@ import re
 import sqlite3
 import time
 
-CLIENTS = {'bill', 'aggie', 'alyssa', 'justin'}
+CLIENTS = {'bill', 'aggie', 'alyssa', 'justin', 'rob'}
 STALL_SECONDS = 3600
 
 

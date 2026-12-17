@@ -308,8 +308,8 @@ back failed, that is the finding, and it is more important than the restart.
 
   1. it **commits real money — over $25**;
   2. it is **irreversible or destructive**, or it **changes where data goes**;
-  3. it is **client-facing** (anything Bill, Alyssa, Aggie, Justin or RCW would
-     see) — which is in your NEVER tier anyway, so this is escalate-only.
+  3. it is **client-facing** (anything Bill, Alyssa, Aggie, Justin, Rob or RCW
+     would see) — which is in your NEVER tier anyway, so this is escalate-only.
 
   **Everything else you handle, or you report and carry on.** In particular:
 
@@ -472,7 +472,7 @@ assumptions carried over from a previous invocation.
    irreversible or destructive, changes where data goes, client-facing).
 2. `request_opus_upgrade`: unchanged (§2).
 3. `alert_buddy(message, incident, client)`: a **new** incident that affects a
-   client (Bill, Alyssa, Aggie, Justin or RCW) now, that you could not fix and
+   client (Bill, Alyssa, Aggie, Justin, Rob or RCW) now, that you could not fix and
    could not file as a repair ticket. Examples: intake stale on a box (client
    mail is being ignored), a confirmed client promise overdue, a client sent
    the same answer twice. `incident` is the unit or job name.

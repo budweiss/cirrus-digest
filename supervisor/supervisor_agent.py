@@ -175,7 +175,7 @@ def _build_mcp_tools():
 
     @tool("alert_buddy",
           "Telegram Buddy now about a NEW incident that affects a client (Bill, Alyssa, Aggie, "
-          "Justin or RCW) today, that you could not fix and could not file as a repair ticket. "
+          "Justin, Rob or RCW) today, that you could not fix and could not file as a repair ticket. "
           "incident = the unit or job name. A repeat within 7 days, a ticketed incident, a "
           "non-client case or more than 2 a day is held for Telewarden instead. Decisions that "
           "are his go through request_guidance. Still end with record_summary.",
