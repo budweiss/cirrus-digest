@@ -110,5 +110,20 @@ class StatusChangeTests(unittest.TestCase):
  def test_failed_hermes_review_is_named(self):
   d={'ok':False,'errors':[],'unsettled':[],'hermes':{'error':None,'reviews':[{'incident':'ab'*32,'exit_code':1}]}}
   self.assertIn('abababababab',f.status_change(True,d))
+ # S766: a worker whose model was missing from /v1/models raised a bare
+ # StopIteration, so the degraded line carried an empty detail. The fix was made
+ # on cumulus1 on 12-16 and copied here; this keeps the reason named.
+ def test_unlisted_model_is_named_in_the_degraded_line(self):
+  with tempfile.TemporaryDirectory() as tmp:
+   q=Queue(Path(tmp)/'q.db',policy())
+   with patch.object(f,'request',return_value={'data':[{'id':'some-other-model','max_model_len':1}]}),patch.object(f,'units',return_value=[]):
+    d=f.snapshot(q,Path(tmp))
+   worker_errors=[e for e in d['errors'] if 'worker' in e]
+   self.assertEqual(len(worker_errors),len(f.WORKERS))
+   for e in worker_errors:
+    self.assertEqual(e['error'],'RuntimeError')
+    self.assertEqual(e['detail'],'model_not_listed:'+f.WORKERS[e['worker']]['model'])
+   d['hermes']={'error':None,'reviews':[]}
+   self.assertIn('model_not_listed:',f.status_change(True,d))
 
 if __name__=='__main__':unittest.main()

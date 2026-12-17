@@ -53,7 +53,8 @@ def vllm_busy(endpoint):
 def observe_worker(worker):
     s=WORKERS[worker]
     rows=request(s['endpoint'],'/v1/models',timeout=5)['data']
-    model=next(r for r in rows if r['id']==s['model'])
+    model=next((r for r in rows if r["id"]==s["model"]),None)
+    if model is None:raise RuntimeError("model_not_listed:"+s["model"])
     resource=facts() if worker=='cumulus1-gptoss' else request('http://192.168.100.11:8011','/health',timeout=5)
     received=time.time()
     # S339: independent host clocks can differ by sub-milliseconds. Bound skew
