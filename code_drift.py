@@ -19,6 +19,9 @@ every write to the code folders (audit/cowork-code-*.rules); this reads them.
 Content that git has seen is not flagged even when it is old: that is an
 undeployed version, which deploy_drift.sh reports at wrap. Never copy the
 checkout over a flagged file; commit its change first (T251).
+
+Traps: ausearch needs --input-logs off a terminal (T256); login session numbers
+repeat after a restart (T257).
 """
 import hashlib, json, os, re, socket, subprocess, sys, time
 from pathlib import Path

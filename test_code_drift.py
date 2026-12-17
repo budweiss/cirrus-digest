@@ -43,7 +43,7 @@ class Fake:
         out, err = '', ''
         if argv[:3] == ['sudo', '-n', 'ausearch']:
             # The real ausearch reads stdin, not the log, when it has no
-            # terminal (T252), so without --input-logs it finds nothing.
+            # terminal (T256), so without --input-logs it finds nothing.
             out = self.audit if '--input-logs' in argv else ''
         elif argv[:3] == ['sudo', '-n', 'journalctl'] and any(a.startswith('MESSAGE_ID=') for a in argv):
             ses = [a for a in argv if a.startswith('SESSION_ID=')][0].split('=')[1]
