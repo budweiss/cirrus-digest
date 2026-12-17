@@ -214,6 +214,7 @@ CADENCE_H = {
     # S737: two jobs placement found unwatched. Rime (cumulus1 timer :05/:35) also
     # watches the archive, report and Wisp jobs, so it must not stop unseen.
     "rimehealth":           2,   # written by a systemd ExecStartPost on cumulus1
+    "codedrift":            2,   # S767: hourly cowork-code-drift.timer on cumulus1
     "aurora":              26,   # CIRRUS user LaunchAgent 06:20 (tools/aurora/daily.py)
 }
 
@@ -253,7 +254,8 @@ REMOTE_JOBS   = {"billsnow", "billnewdev", "billsam", "billsampreflight", "pedag
                  "autoupdatecumulus",                     # S520: read cumulus1 ledger
                  "tailscalehealcumulus",                  # S579, cumulus1 system timer
                  "accesscheck",                           # S101, runs on cumulus1
-                 "rimehealth"}                            # S737, cumulus1 system timer
+                 "rimehealth",                            # S737, cumulus1 system timer
+                 "codedrift"}                             # S767, cumulus1 system timer
 REMOTE_HOST   = "buddy@192.168.0.204"                     # cumulus1 over LAN (CIRRUS read-only key)
 REMOTE_STATUS = "cirrus-digest/logs/jobs-status.json"     # ~ on cumulus1
 

@@ -1,0 +1,30 @@
+## S767 (Buddy, 12-17: "Set them up"): record who changes code on cumulus1.
+## On 12-16 someone edited the installed fleet_controller.py over SSH with
+## CIRRUS's key and no program on either Mac kept a record of it. These watches
+## log every write: the command, the program, and the login session it came
+## through. code_drift.py reads them with: ausearch -k cowork-code
+## Installed as /etc/audit/rules.d/50-cowork-code.rules, loaded by augenrules.
+##
+## Exclusions come first: the first matching rule wins. These folders are
+## written all day by jobs and hold no code.
+-a never,exit -F dir=/home/buddy/model-serving/fleet/state -F perm=wa
+-a never,exit -F dir=/home/buddy/model-serving/fleet/state-v2 -F perm=wa
+-a never,exit -F dir=/home/buddy/cirrus-digest/.git -F perm=wa
+-a never,exit -F dir=/home/buddy/cirrus-digest/logs -F perm=wa
+-a never,exit -F dir=/home/buddy/cirrus-digest/media -F perm=wa
+-a never,exit -F dir=/home/buddy/cirrus-digest/private -F perm=wa
+-a never,exit -F dir=/home/buddy/cirrus-digest/knowledge-newsletters -F perm=wa
+-a never,exit -F dir=/home/buddy/cirrus-digest/alopecia -F perm=wa
+-a never,exit -F dir=/home/buddy/cirrus-digest/out -F perm=wa
+-a never,exit -F dir=/home/buddy/cirrus-digest/data -F perm=wa
+-a never,exit -F dir=/home/buddy/cirrus-digest/digests -F perm=wa
+## Code, units and access.
+-w /home/buddy/cirrus-digest -p wa -k cowork-code
+-w /home/buddy/model-serving/fleet -p wa -k cowork-code
+-w /opt/cumulus-supervisor/app -p wa -k cowork-code
+-w /usr/local/bin -p wa -k cowork-code
+-w /usr/local/sbin -p wa -k cowork-code
+-w /etc/systemd/system -p wa -k cowork-code
+-w /home/buddy/.config/systemd/user -p wa -k cowork-code
+-w /home/buddy/.ssh/authorized_keys -p wa -k cowork-code
+-w /etc/sudoers.d -p wa -k cowork-code

@@ -1,0 +1,18 @@
+## S767 (Buddy, 12-17: "Set them up"): record who changes code on cumulus2.
+## Same purpose as cowork-code-cumulus1.rules; cumulus2 has no checkout, so only
+## its installed copies are watched. ~/model-serving/medical and lab are not
+## repo code and are not watched.
+## Installed as /etc/audit/rules.d/50-cowork-code.rules, loaded by augenrules.
+-a never,exit -F dir=/home/buddy/model-serving/tailscale-heal/logs -F perm=wa
+-a never,exit -F dir=/home/buddy/model-serving/boot-recovery/logs -F perm=wa
+-a never,exit -F dir=/home/buddy/model-serving/auto-update/logs -F perm=wa
+-w /home/buddy/model-serving/fleet -p wa -k cowork-code
+-w /home/buddy/model-serving/tailscale-heal -p wa -k cowork-code
+-w /home/buddy/model-serving/boot-recovery -p wa -k cowork-code
+-w /home/buddy/model-serving/auto-update -p wa -k cowork-code
+-w /home/buddy/model-serving/code-drift -p wa -k cowork-code
+-w /usr/local/bin -p wa -k cowork-code
+-w /etc/systemd/system -p wa -k cowork-code
+-w /home/buddy/.config/systemd/user -p wa -k cowork-code
+-w /home/buddy/.ssh/authorized_keys -p wa -k cowork-code
+-w /etc/sudoers.d -p wa -k cowork-code

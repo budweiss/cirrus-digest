@@ -1,0 +1,11 @@
+# S767: hourly at :17, so a box-side edit is reported within the hour instead
+# of at the next session wrap.
+[Unit]
+Description=uncommitted code check timer (S767)
+
+[Timer]
+OnCalendar=*-*-* *:17:00
+Persistent=false
+
+[Install]
+WantedBy=timers.target

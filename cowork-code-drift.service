@@ -1,0 +1,17 @@
+# S767 (Buddy 12-17): hourly check for code on cumulus1 or cumulus2 that was
+# changed on the box and never committed, and who changed it (code_drift.py,
+# auditd rules in audit/). Records 'codedrift' to job_status.
+# No NoNewPrivileges: it reads the audit log and the journal with sudo -n.
+[Unit]
+Description=uncommitted code check for cumulus1 and cumulus2 (S767)
+After=network-online.target auditd.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=buddy
+Group=buddy
+WorkingDirectory=/home/buddy/cirrus-digest
+Environment=HOME=/home/buddy
+ExecStart=/usr/bin/python3 /home/buddy/cirrus-digest/code_drift.py check
+TimeoutStartSec=300
