@@ -226,7 +226,10 @@ RULES = {
         # S150: the job writes "FAILED: <reason>" when it crashes. Without
         # this the rule scores a crash UNREADABLE -- "the note format changed"
         # -- which is a different and much less useful statement.
-        fail_phrases=("failed:",),
+        # S769: its S79 watchdog writes "HUNG — killed by watchdog after N
+        # min". Same reasoning: the run produced nothing because it never
+        # finished, not because the note changed shape. First seen live 12-17.
+        fail_phrases=("failed:", "killed by watchdog"),
     ),
     # ALOPECIA daily collector (S96). RCW's research monitor, daily 05:45 on
     # CUMULUS. Four sources: PubMed, ClinicalTrials.gov, NAAF, medRxiv.
@@ -1654,6 +1657,20 @@ def _selftest() -> bool:
     # rule can never fire again.
     ck("the swept/candidate counts do NOT inflate production",
        _hl.productivity(_hl_quiet)[0] == 0)
+
+    # ---- S769: businessideascan's watchdog note ---------------------------
+    # The live 12-17 note, verbatim. T93 failed on it: no pattern or phrase
+    # matched, so the rule called it UNREADABLE.
+    _bis = RULES["businessideascan"]
+    _hung = "HUNG — killed by watchdog after 30 min"
+    ck("businessideascan's watchdog note reads as blind, not unreadable",
+       _bis.productivity(_hung) == (-1, True))
+    ck("...and its crash note still does",
+       _bis.productivity("FAILED: TimeoutError") == (-1, True))
+    ck("...while an ordinary run still counts what it admitted",
+       _bis.productivity("2 new, 3 rejected, 27 emails") == (2, True))
+    ck("...and a quiet run is still a zero",
+       _bis.productivity("0 new, 3 rejected, 27 emails") == (0, True))
 
     # ---- S150: a job that has NEVER recorded a run ------------------------
     # The hole: overdue_jobs only judged jobs WITH a ledger row, so a scheduled
