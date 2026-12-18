@@ -1873,7 +1873,14 @@ def main():
         # the provider's fallback here: duplicating that logic is how the two
         # copies drift, and pinning a model is a cost decision, not a repair.
         shown = model or "(unset — provider default)"
-        ok, err = test_model(p, creds, model)
+        try:
+            ok, err = test_model(p, creds, model)
+        except Exception as e:  # noqa: BLE001 -- a single provider's exception
+            # must not crash the whole health run: an uncaught exception here
+            # skips every check below AND the job_status.record() at the end,
+            # so the run never updates the ledger and the job reads OVERDUE
+            # even though every OTHER provider answered fine.
+            ok, err = False, f"{type(e).__name__}: {e}"
         if ok:
             healthy.append(f"{p}={shown}")
             continue
