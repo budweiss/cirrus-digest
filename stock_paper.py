@@ -150,7 +150,7 @@ def account_section(snapshot, trades, bench, slot):
     return '\n'.join(lines)
 
 
-def refresh(home, ledger, slot):
+def refresh(home, ledger, slot, candidate_symbols=()):
     positions = ledger.snapshot()['positions']
     decisions = ledger.list_decisions(10000)
     latest_decisions = {}
@@ -158,7 +158,7 @@ def refresh(home, ledger, slot):
         if decision.get('ticker') and decision['ticker'] not in latest_decisions:
             latest_decisions[decision['ticker']] = decision
     watch = list(latest_decisions)[:20]
-    quotes = fetch_quotes(home, [p['ticker'] for p in positions] + watch + ['SPY'])
+    quotes = fetch_quotes(home, [p['ticker'] for p in positions] + watch + list(candidate_symbols) + ['SPY'])
     report_id = uuid.uuid4().hex
     snapshot = ledger.record_snapshot(quotes, idempotency_key=report_id)
     trades = ledger.list_trades(10000)

@@ -16,6 +16,25 @@ DEC={'research_checks':dict(CHECKS),'decisions':[{'ticker':'EXAMPLE','action':'H
     'explanation':'No trades while valuation evidence remains incomplete; the primary filing remains context.'}
 
 class ScheduleChecks(unittest.TestCase):
+    def test_daily_collects_research_before_quoting_all_accepted_candidates(self):
+        from pathlib import Path
+        events=[]
+        def researched(slot):
+            events.append('research')
+            return copy.deepcopy(EV)
+        def quoted(slot, candidate_symbols=()):
+            events.append('quotes')
+            self.assertEqual(candidate_symbols, ['EXAMPLE'])
+            raise RuntimeError('synthetic_stop_before_decisions')
+        with tempfile.TemporaryDirectory() as td, patch.object(S,'HOME',Path(td)), \
+             patch.object(S.paper,'market_session',return_value={'reason':'regular_session'}), \
+             patch.object(S,'feedback',return_value={}),patch.object(S,'refresh_research',side_effect=researched), \
+             patch.object(S,'public_followup',return_value={}),patch.object(S,'newsletter_evidence',return_value={}), \
+             patch.object(S,'snapshot',side_effect=quoted):
+            with self.assertRaisesRegex(RuntimeError,'synthetic_stop_before_decisions'):
+                S.daily('pm',False,'2026-10-14',Path(td))
+        self.assertEqual(events,['research','quotes'])
+
     def test_scorecard_quotes_original_fields_without_inventing_dates_or_causes(self):
         row={'ticker':'EXAMPLE','action':'HOLD','decided_at':'2026-10-01T12:00:00Z',
              'reason':'Recorded expectation only: an unverified catalyst.',

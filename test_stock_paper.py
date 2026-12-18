@@ -80,6 +80,14 @@ class WorkflowTests(unittest.TestCase):
             self.assertEqual(restored.list_trades(), self.ledger.list_trades())
             self.assertEqual(restored.get_snapshot(report['report_id']), report['snapshot'])
 
+    def test_refresh_quotes_new_candidates_without_creating_decisions_or_positions(self):
+        report = workflow.refresh(self.home, self.ledger, 'pm', candidate_symbols=['NEW', 'NEW'])
+        self.assertEqual(self.fetched.count('NEW'), 1)
+        self.assertIn('NEW', report['quotes'])
+        self.assertEqual(report['decisions'], [])
+        self.assertEqual(report['snapshot']['positions'], [])
+        self.assertEqual(report['trades'], [])
+
     def test_refresh_exposes_known_and_uncertain_delivery_without_sending(self):
         folder = self.home / 'delivery'
         folder.mkdir()

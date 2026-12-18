@@ -111,10 +111,10 @@ def feedback(since):
     return {'replies':out,'excluded_personal_replies':excluded}
 
 
-def snapshot(slot):
+def snapshot(slot, candidate_symbols=()):
     with media.lease(HOME/'operation.lock',timeout=5):
         with Ledger(HOME/'ledger.sqlite3') as ledger:
-            return paper.refresh(HOME,ledger,slot)
+            return paper.refresh(HOME,ledger,slot,candidate_symbols=candidate_symbols)
 
 
 def packet():
@@ -454,13 +454,15 @@ def daily(job,live,date,folder):
         raise ValueError('prior_delivery_requires_reconciliation')
     market=paper.market_session()
     if market['reason']=='exchange_holiday':return {'status':'holiday','job':job,'date':date}
-    before=snapshot(job)
     since=(datetime.now(timezone.utc)-timedelta(days=4)).date().isoformat()
     replies=feedback(since)
     evidence=refresh_research(job)
     public=public_followup()
     public.update(newsletter_evidence(evidence,folder))
     atomic(folder/'research-summary.json',{k:v for k,v in evidence.items() if k!='report'})
+    # Include first-time candidates, after the bounded research collection so
+    # the selector does not receive quotes fetched up to ten minutes earlier.
+    before=snapshot(job,candidate_symbols=[c['ticker'] for c in evidence['companies']])
     request_path=folder/'request.json'
     if live and request_path.exists():
         saved=json.loads(request_path.read_text());request,note=saved['request'],saved['explanation']
