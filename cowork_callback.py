@@ -154,6 +154,114 @@ def acknowledge(root, rid):
     return True
 
 
+def _mkdb(path, ddl, rows):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(path)
+    with db:
+        db.execute(ddl)
+        db.executemany('INSERT INTO ' + ('requests' if 'requests' in ddl else 'turns') +
+                        ' VALUES (' + ','.join('?' * len(rows[0])) + ')', rows) if rows else None
+    db.close()
+
+
+def selftest():
+    import tempfile
+
+    rid_a = 'a' * 64
+    rid_b = 'b' * 64
+    rid_missing = 'c' * 64
+    aid = 'd' * 20
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+
+        # --- eligible(): capability_unavailable case ---
+        (root / 'data/intake-lifecycle').mkdir(parents=True)
+        lifecycle_path = root / 'data/intake-lifecycle/requests.sqlite3'
+        db = sqlite3.connect(lifecycle_path)
+        with db:
+            db.execute('CREATE TABLE requests (id TEXT PRIMARY KEY, owner TEXT, state TEXT, '
+                       'next_action TEXT, created REAL, updated REAL, evidence TEXT)')
+            db.execute('INSERT INTO requests VALUES (?,?,?,?,?,?,?)', (
+                rid_a, 'cowork', 'blocked_no_worker',
+                'request needs a research/file/tool worker; reconcile full mail and assign',
+                1.0, 1.0, json.dumps({'client': 'bill'})))
+            # ineligible: client not in CLIENTS
+            db.execute('INSERT INTO requests VALUES (?,?,?,?,?,?,?)', (
+                rid_b, 'cowork', 'blocked_no_worker',
+                'request needs a research/file/tool worker; reconcile full mail and assign',
+                1.0, 1.0, json.dumps({'client': 'someoneelse'})))
+        db.close()
+
+        found = eligible(root)
+        ids = {r['id'] for r in found}
+        assert rid_a in ids, 'expected capability_unavailable request to be eligible'
+        assert rid_b not in ids, 'ineligible client must not be exported'
+        rec_a = next(r for r in found if r['id'] == rid_a)
+        assert rec_a['category'] == 'capability_unavailable'
+
+        # --- pending()/acknowledge() ---
+        pend = pending(root)
+        assert {r['id'] for r in pend} == {rid_a}, 'pending should list unacknowledged eligible requests only'
+
+        assert acknowledge(root, rid_a) is True, 'acknowledging an eligible request must succeed'
+        assert acknowledge(root, rid_a) is True, 'repeat acknowledge of same id must be idempotent true'
+        assert acknowledge(root, rid_missing) is False, 'acknowledging an ineligible/unknown id must fail'
+
+        pend_after = pending(root)
+        assert pend_after == [], 'acknowledged request must no longer be pending'
+
+        try:
+            acknowledge(root, 'not-a-valid-hex-id')
+            assert False, 'acknowledge must reject malformed ids'
+        except ValueError:
+            pass
+
+        # --- work_status(): missing_request alert ---
+        status = work_status(root, now=10 ** 9)
+        alerts = {a['id']: a['reason'] for a in status['alerts']}
+        assert status['open'] >= 1
+        # rid_a is acknowledged but lifecycle state is blocked_no_worker, not noted/sent_verified
+        assert rid_a in alerts
+
+        # --- work_status(): stalled, no_progress ---
+        with tempfile.TemporaryDirectory() as tmp2:
+            root2 = Path(tmp2)
+            (root2 / 'data/intake-lifecycle').mkdir(parents=True)
+            (root2 / 'data/cowork-callback').mkdir(parents=True)
+            lc = sqlite3.connect(root2 / 'data/intake-lifecycle/requests.sqlite3')
+            with lc:
+                lc.execute('CREATE TABLE requests (id TEXT PRIMARY KEY, owner TEXT, state TEXT, '
+                           'next_action TEXT, created REAL, updated REAL, evidence TEXT)')
+                lc.execute('INSERT INTO requests VALUES (?,?,?,?,?,?,?)', (
+                    rid_a, 'cowork', 'ready_for_send', 'send it', 1.0, 1.0, json.dumps({})))
+            lc.close()
+            rc = sqlite3.connect(root2 / 'data/cowork-callback/receipts.sqlite3')
+            with rc:
+                rc.execute('CREATE TABLE receipts (id TEXT PRIMARY KEY, received REAL NOT NULL)')
+                rc.execute('INSERT INTO receipts VALUES (?,?)', (rid_a, 1.0))
+            rc.close()
+
+            now = 1.0 + STALL_SECONDS + 10
+            status2 = work_status(root2, now=now)
+            alerts2 = {a['id']: a['reason'] for a in status2['alerts']}
+            assert alerts2.get(rid_a) == 'awaiting_send', 'ready_for_send after stall must report awaiting_send'
+
+            # within stall window: no alert emitted (still progressing)
+            status3 = work_status(root2, now=1.0 + 10)
+            alerts3 = {a['id']: a['reason'] for a in status3['alerts']}
+            assert rid_a not in alerts3, 'fresh progress within stall window must not alert'
+
+        # --- work_status(): empty root with no receipts db ---
+        with tempfile.TemporaryDirectory() as tmp3:
+            root3 = Path(tmp3)
+            empty_status = work_status(root3)
+            assert empty_status == {'open': 0, 'alerts': []}, 'missing receipts db must yield empty status'
+
+    print('selftest ok')
+    return True
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('command', choices=['list', 'ack'])
@@ -174,6 +282,14 @@ def main():
 
 
 if __name__ == '__main__':
+    import sys
+    if '--selftest' in sys.argv:
+        try:
+            selftest()
+        except Exception as exc:
+            print(json.dumps({'error_type': type(exc).__name__}))
+            raise SystemExit(1)
+        raise SystemExit(0)
     try:
         main()
     except Exception as exc:
