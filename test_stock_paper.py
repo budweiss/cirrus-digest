@@ -207,7 +207,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(snapshot['positions'][0]['market_value_cents'], 110_000)
         self.assertEqual(snapshot['total_pnl_cents'], 9_950)
         self.assertIn('| Cash | $198,999.50 |', report['report'])
-        self.assertIn('| Shares plus cash | $200,099.50 |', report['report'])
+        self.assertIn('| Shares plus cash plus dividend receivables | $200,099.50 |', report['report'])
         self.assertIn('| SYN | 10 | $1,000.50 | $110.00 | $1,100.00 | $99.50 |', report['report'])
         self.assertEqual(report['benchmark']['return_percent'], '5.00')
         self.assertEqual(json.loads((self.home / 'latest.json').read_text()), report)
@@ -220,7 +220,7 @@ class WorkflowTests(unittest.TestCase):
         report = workflow.refresh(self.home, self.ledger, 'trial')
         self.assertIsNone(report['snapshot']['equity_cents'])
         self.assertIsNone(report['snapshot']['total_pnl_cents'])
-        self.assertIn('| Shares plus cash | unavailable |', report['report'])
+        self.assertIn('| Shares plus cash plus dividend receivables | unavailable |', report['report'])
         self.assertIn('valuation incomplete', report['report'])
         self.assertNotIn('Account return:', report['report'])
 

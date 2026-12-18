@@ -22,7 +22,8 @@ class ScheduleChecks(unittest.TestCase):
         def researched(slot):
             events.append('research')
             return copy.deepcopy(EV)
-        def quoted(slot, candidate_symbols=()):
+        def quoted(slot, candidate_symbols=(), reconcile=False):
+            self.assertFalse(reconcile)
             events.append('quotes')
             self.assertEqual(candidate_symbols, ['EXAMPLE'])
             raise RuntimeError('synthetic_stop_before_decisions')

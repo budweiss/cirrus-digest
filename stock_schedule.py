@@ -111,10 +111,10 @@ def feedback(since):
     return {'replies':out,'excluded_personal_replies':excluded}
 
 
-def snapshot(slot, candidate_symbols=()):
+def snapshot(slot, candidate_symbols=(), reconcile=False):
     with media.lease(HOME/'operation.lock',timeout=5):
         with Ledger(HOME/'ledger.sqlite3') as ledger:
-            return paper.refresh(HOME,ledger,slot,candidate_symbols=candidate_symbols)
+            return paper.refresh(HOME,ledger,slot,candidate_symbols=candidate_symbols,reconcile_dividends=reconcile)
 
 
 def packet():
@@ -129,7 +129,7 @@ def packet():
             if not obs:continue
             data=json.loads(obs['data']);draft=json.loads(row['draft'])
             ids={x['id'] for p in draft['paragraphs'] for x in p['evidence']}
-            docs=[{k:d.get(k) for k in ('id','url','published','title','text')} for d in data['documents'] if d['id'] in ids]
+            docs=[{k:d.get(k) for k in ('id','url','published','title','text','kind','valuation_inputs')} for d in data['documents'] if d['id'] in ids or d.get('kind')=='valuation_analysis']
             latest.append({'ticker':row['ticker'],'recorded_at':row['recorded_at'],'company':data['company'],
                            'draft':draft,'documents':docs})
         return {'run_id':run['id'],'started':run['started'],'finished':run['finished'],'status':run['status'],'companies':latest,
@@ -262,6 +262,12 @@ def decision_excerpts(companies):
                 row=(company['ticker'],ref['id'],ref['quote'])
                 if 30<=len(row[2])<=500 and row[2] in texts.get(row[1],'') and row not in rows.values():
                     rows['E%d'%(len(rows)+1)]=row
+        for doc in company['documents']:
+            if doc.get('kind')=='valuation_analysis':
+                for offset in range(0,len(doc['text']),450):
+                    quote=doc['text'][offset:offset+450]
+                    if len(quote)>=30:
+                        rows['E%d'%(len(rows)+1)]=(company['ticker'],doc['id'],quote)
     return rows
 
 
@@ -341,6 +347,7 @@ def choose(evidence,account,replies,date,slot,caller=None,audit=None,public=None
         'For the am slot only HOLD or no decisions, explaining future plans. No brokerage actions. '
         'Use only companies with an accepted current research packet. Every decision needs exact source evidence. '
         'Current quotes may inform valuation, but the ledger fetches its own execution quote. '
+        'Dated valuation_analysis documents contain calculated annual earnings multiples, not TTM or forward forecasts. Use the account quote for current price and do not claim a multiple alone proves cheapness. '
         'Use valuation, counterargument and an explicit business/price exit trigger; no unsupported forecasts. '
         'You may return zero decisions when evidence is incomplete, with a candid explanation. '
         'Newsletter excerpts from multiple publishers are secondary opinions and idea leads only. Consider corroborating and conflicting views. Any fact used in a decision '
@@ -462,7 +469,7 @@ def daily(job,live,date,folder):
     atomic(folder/'research-summary.json',{k:v for k,v in evidence.items() if k!='report'})
     # Include first-time candidates, after the bounded research collection so
     # the selector does not receive quotes fetched up to ten minutes earlier.
-    before=snapshot(job,candidate_symbols=[c['ticker'] for c in evidence['companies']])
+    before=snapshot(job,candidate_symbols=[c['ticker'] for c in evidence['companies']],reconcile=live)
     request_path=folder/'request.json'
     if live and request_path.exists():
         saved=json.loads(request_path.read_text());request,note=saved['request'],saved['explanation']
@@ -489,7 +496,7 @@ def daily(job,live,date,folder):
             with Ledger(HOME/'ledger.sqlite3') as ledger:
                 result=paper.apply(HOME,ledger,request)
         outcomes=result['outcomes']
-    current=snapshot(job)
+    current=snapshot(job,reconcile=live)
     filled=sum(x.get('status')=='filled' for x in outcomes)
     lead=('%d paper trade(s) filled this run.'%filled if filled else
           'No trades this run. '+('Preview only; no decisions were applied.' if not live else 'No paper order filled.'))

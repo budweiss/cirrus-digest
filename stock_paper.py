@@ -102,7 +102,9 @@ def account_section(snapshot, trades, bench, slot):
              '| Cash | ' + dollars(snapshot['cash_cents']) + ' |',
              '| Available to buy (settled cash) | ' + dollars(snapshot['settled_cash_cents']) + ' |',
              '| Sale proceeds still settling | ' + dollars(snapshot['unsettled_cash_cents']) + ' |',
-             '| Shares plus cash | ' + dollars(snapshot['equity_cents']) + ' |',
+             '| Shares plus cash plus dividend receivables | ' + dollars(snapshot['equity_cents']) + ' |',
+             '| Dividends received (included in cash) | ' + dollars(snapshot.get('dividend_paid_cents',0)) + ' |',
+             '| Dividends due (not spendable cash) | ' + dollars(snapshot.get('dividend_receivable_cents',0)) + ' |',
              '| Gain/loss since starting | ' + dollars(snapshot['total_pnl_cents']) + ' |',
              '| Realized gain/loss on sold shares | ' + dollars(snapshot['realized_pnl_cents']) + ' |',
              '| Unrealized gain/loss on open shares | ' + dollars(snapshot['unrealized_pnl_cents']) + ' |', '']
@@ -123,6 +125,8 @@ def account_section(snapshot, trades, bench, slot):
     for p in snapshot['positions']:
         if p.get('valuation_label') and p['valuation_label'] != 'current_regular_trade':
             lines.append(p['ticker'] + ': ' + p['valuation_label'] + '; this is not a new executable price.')
+        if p.get('dividend_accounting_pending'):
+            lines.append(p['ticker'] + ': share value is shown; dividend accounting is pending and account totals remain provisional.')
         if p.get('unpriced_reasons'):
             lines.append(p['ticker'] + ': valuation incomplete — ' + ', '.join(p['unpriced_reasons']) + '.')
     today = datetime.fromisoformat(at).astimezone(NY).date()
@@ -150,7 +154,7 @@ def account_section(snapshot, trades, bench, slot):
     return '\n'.join(lines)
 
 
-def refresh(home, ledger, slot, candidate_symbols=()):
+def refresh(home, ledger, slot, candidate_symbols=(), reconcile_dividends=True):
     positions = ledger.snapshot()['positions']
     decisions = ledger.list_decisions(10000)
     latest_decisions = {}
@@ -159,6 +163,11 @@ def refresh(home, ledger, slot, candidate_symbols=()):
             latest_decisions[decision['ticker']] = decision
     watch = list(latest_decisions)[:20]
     quotes = fetch_quotes(home, [p['ticker'] for p in positions] + watch + list(candidate_symbols) + ['SPY'])
+    ledger.observe_quotes(quotes)
+    from stock_dividends import reconcile_pending
+    dividend_reconciliation = reconcile_pending(home, ledger) if reconcile_dividends else {"status":"preview_not_applied"}
+    if dividend_reconciliation.get("resolved") or dividend_reconciliation.get("held"):
+        quotes = fetch_quotes(home, list(quotes))
     report_id = uuid.uuid4().hex
     snapshot = ledger.record_snapshot(quotes, idempotency_key=report_id)
     trades = ledger.list_trades(10000)
@@ -177,7 +186,7 @@ def refresh(home, ledger, slot, candidate_symbols=()):
               'slot': slot, 'date': now().astimezone(NY).date().isoformat(),
               'created_at': snapshot['as_of'], 'snapshot': snapshot, 'benchmark': bench,
               'market': market_session(), 'quotes': quotes, 'trades': trades,
-              'decisions': decisions, 'order_outcomes': outcomes, 'deliveries': delivery_receipts(home),
+              'decisions': decisions, 'order_outcomes': outcomes, 'dividend_reconciliation': dividend_reconciliation, 'deliveries': delivery_receipts(home),
               'account_section': section, 'marker': marker,
               'report': marker + '\n\n' + section}
     save(home / 'reports' / (report_id + '.json'), result, True)

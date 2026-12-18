@@ -290,13 +290,19 @@ class Ledger:
                 snapshot_id TEXT PRIMARY KEY, idempotency_key TEXT NOT NULL UNIQUE,
                 payload_hash TEXT NOT NULL, recorded_at TEXT NOT NULL,
                 result_json TEXT NOT NULL)""",
+            """CREATE TABLE IF NOT EXISTS dividends (
+                dividend_id TEXT PRIMARY KEY, event_id TEXT NOT NULL UNIQUE REFERENCES events,
+                ticker TEXT NOT NULL, ex_at TEXT NOT NULL, payment_at TEXT NOT NULL,
+                amount_cents INTEGER NOT NULL CHECK(amount_cents>0),
+                recorded_at TEXT NOT NULL, result_json TEXT NOT NULL,
+                UNIQUE(ticker,ex_at))""",
             "CREATE INDEX IF NOT EXISTS trades_symbol_time ON trades(ticker,executed_at)",
             "CREATE INDEX IF NOT EXISTS disposals_symbol_time ON dispositions(ticker,sold_at)",
         ]
         with self._transaction() as conn:
             for statement in statements:
                 conn.execute(statement)
-            for table in ("account", "decisions", "trades", "lots", "dispositions", "events", "snapshots"):
+            for table in ("account", "decisions", "trades", "lots", "dispositions", "events", "snapshots", "dividends"):
                 for operation in ("UPDATE", "DELETE"):
                     conn.execute(
                         "CREATE TRIGGER IF NOT EXISTS immutable_{0}_{1} "
@@ -368,7 +374,7 @@ class Ledger:
         row = conn.execute("""SELECT COALESCE(SUM(cash_delta_cents),0) AS delta,
             COALESCE(SUM(CASE WHEN side='SELL' AND settlement_at>? THEN cash_delta_cents ELSE 0 END),0)
             AS unsettled FROM trades""", (_iso(now),)).fetchone()
-        cash = account["initial_cash_cents"] + row["delta"]
+        cash = account["initial_cash_cents"] + row["delta"] + Ledger._dividend_totals(conn, now)["paid_cents"]
         return cash, cash - row["unsettled"], row["unsettled"]
 
     @staticmethod
@@ -385,7 +391,66 @@ class Ledger:
     @staticmethod
     def _holds(conn, now):
         return [json.loads(row[0]) for row in conn.execute(
-            "SELECT result_json FROM events WHERE effective_at<=? ORDER BY effective_at,rowid", (_iso(now),))]
+            "SELECT e.result_json FROM events e WHERE e.effective_at<=? AND NOT EXISTS "
+            "(SELECT 1 FROM dividends d WHERE d.event_id=e.event_id AND d.ex_at<=?) "
+            "ORDER BY e.effective_at,e.rowid", (_iso(now),_iso(now)))]
+
+    @staticmethod
+    def _dividend_totals(conn, now):
+        rows = conn.execute("SELECT amount_cents,payment_at FROM dividends WHERE ex_at<=?", (_iso(now),)).fetchall()
+        paid = sum(r["amount_cents"] for r in rows if r["payment_at"] <= _iso(now))
+        accrued = sum(r["amount_cents"] for r in rows)
+        return {"paid_cents":paid, "receivable_cents":accrued-paid, "income_cents":accrued}
+
+    def reconcile_dividend(self, payload, allowed_hosts, issuer_cik=None):
+        """Append a verified ordinary dividend; never rewrite holds, fills or lots.
+
+        Entitlement uses shares before the provider ex-date, corroborated by the
+        issuer record date. Cash becomes available at end of payment day; until
+        then the asset is a receivable, not buying power. Replays cannot credit twice.
+        """
+        import stock_dividends
+        data = _payload(payload)
+        with self._transaction() as conn:
+            self._account(conn)
+            row = conn.execute("SELECT result_json FROM events WHERE event_id=?", (data.get("event_id"),)).fetchone()
+            if row is None: raise LedgerError("dividend_hold_missing")
+            event = json.loads(row[0])
+            if event.get("source") != SOURCE or event.get("url") != quote_url(event["ticker"]):
+                raise LedgerError("dividend_provider_evidence_invalid")
+            if urlsplit(data["document"]["url"]).hostname == 'www.sec.gov':
+                expected='/Archives/edgar/data/'+str(int(issuer_cik))+'/' if issuer_cik is not None else None
+                if not expected or not urlsplit(data["document"]["url"]).path.startswith(expected):
+                    raise LedgerError("dividend_sec_issuer_mismatch")
+            terms = stock_dividends.extract(event, data["document"], allowed_hosts)
+            ex_at = _iso(datetime.combine(date.fromisoformat(terms["ex_date"]),time.min,NY))
+            payment_at = _iso(datetime.combine(date.fromisoformat(terms["payment_date"]),time(23,59,59),NY))
+            now = self._now()
+            if ex_at > _iso(now): raise LedgerError("future_dividend_entitlement")
+            if not terms.get("source_published") or date.fromisoformat(terms["source_published"][:10]) > _ny_date(now):
+                raise LedgerError("dividend_publication_date_unverified")
+            shares = conn.execute("SELECT COALESCE(SUM(CASE WHEN side='BUY' THEN shares ELSE -shares END),0) "
+                                  "FROM trades WHERE ticker=? AND executed_at<?",(event["ticker"],ex_at)).fetchone()[0]
+            if shares <= 0 or shares != event.get("shares_before_action_date"):
+                raise LedgerError("dividend_entitlement_mismatch")
+            amount = _decimal(terms["amount_per_share"], "dividend amount", positive=True)
+            cents = int((amount*shares*100).quantize(Decimal(1),rounding=ROUND_HALF_UP))
+            if cents <= 0 or cents > 9_000_000_000_000_000_000: raise LedgerError("dividend_amount_out_of_range")
+            old = conn.execute("SELECT result_json FROM dividends WHERE event_id=? OR (ticker=? AND ex_at=?)",
+                               (event["event_id"],event["ticker"],ex_at)).fetchone()
+            if old:
+                prior=json.loads(old[0])
+                if any(prior[k] != v for k,v in {"event_id":event["event_id"],"payment_at":payment_at,
+                                                "amount_cents":cents,"shares":shares}.items()):
+                    raise IdempotencyConflict("dividend terms conflict with recorded entitlement")
+                return prior
+            result=dict(terms,dividend_id=_id("dividend",event["event_id"]), event_id=event["event_id"],
+                        ticker=event["ticker"], ex_at=ex_at,payment_at=payment_at,shares=shares,
+                        amount_cents=cents,amount=_amount(cents),recorded_at=_iso(now),simulated=True,
+                        tax_classification="UNCLASSIFIED_SIMULATION",payment_policy="cash available after payment day ends")
+            conn.execute("INSERT INTO dividends VALUES(?,?,?,?,?,?,?,?)",tuple(result[k] for k in
+                         ("dividend_id","event_id","ticker","ex_at","payment_at","amount_cents","recorded_at"))+(_json(result),))
+            return result
 
     def execute_trade(self, payload):
         data = _payload(payload)
@@ -519,8 +584,8 @@ class Ledger:
     def record_event(self, payload):
         """Append a source-backed hold for an unsupported dividend/split/action.
 
-        There is intentionally no cash-credit, position rewrite, or clear-hold
-        event until the corresponding accounting is implemented and verified.
+        Ordinary verified cash dividends are reconciled by reconcile_dividend;
+        splits and unsupported actions remain held. Original events stay immutable.
         """
         data = _payload(payload)
         key, digest = _key(data), _digest(data)
@@ -595,7 +660,16 @@ class Ledger:
         cash, settled, unsettled = self._balances(conn, now)
         lots = self._lots(conn)
         holds = self._holds(conn, now)
-        held_symbols = {event["ticker"] for event in holds}
+        # A provider cash dividend changes cash entitlement, not share count.
+        # Keep its accounting/trade hold and provisional totals, while showing
+        # independently validated share prices. Splits/unknown events still
+        # invalidate the position's share basis and market value.
+        cash_dividend_symbols = {event["ticker"] for event in holds
+            if event.get("source_action",{}).get("kind") == "dividend"
+            and event.get("source") == SOURCE and event.get("url") == quote_url(event["ticker"])}
+        held_symbols = {event["ticker"] for event in holds
+            if event.get("source_action",{}).get("kind") != "dividend"
+            or event.get("source") != SOURCE or event.get("url") != quote_url(event["ticker"])}
         positions = {}
         for lot in lots:
             pos = positions.setdefault(lot["ticker"], {"ticker": lot["ticker"], "shares": 0,
@@ -632,7 +706,8 @@ class Ledger:
             else:
                 priced_value += value
                 unrealized += value - pos["cost_basis_cents"]
-            pos.update(cost_basis=_amount(pos["cost_basis_cents"]),
+            pos.update(dividend_accounting_pending=ticker in cash_dividend_symbols,
+                       cost_basis=_amount(pos["cost_basis_cents"]),
                        market_price=checked.get("price") if value is not None else None,
                        market_value_cents=value, market_value=_amount(value) if value is not None else None,
                        unrealized_pnl_cents=value - pos["cost_basis_cents"] if value is not None else None,
@@ -645,12 +720,15 @@ class Ledger:
         realized = conn.execute("SELECT COALESCE(SUM(realized_cents),0) FROM dispositions").fetchone()[0]
         trade_count = conn.execute("SELECT COUNT(*) FROM trades").fetchone()[0]
         last_trade = conn.execute("SELECT trade_id FROM trades ORDER BY rowid DESC LIMIT 1").fetchone()
+        dividend_count = conn.execute("SELECT COUNT(*) FROM dividends").fetchone()[0]
+        last_dividend = conn.execute("SELECT dividend_id FROM dividends ORDER BY rowid DESC LIMIT 1").fetchone()
         event_count = conn.execute("SELECT COUNT(*) FROM events").fetchone()[0]
         last_event = conn.execute("SELECT event_id FROM events ORDER BY rowid DESC LIMIT 1").fetchone()
         # A hold also invalidates totals after a position was liquidated: an
         # unbooked distribution must not disappear merely because shares are zero.
         complete = not unpriced and not holds
-        equity = cash + priced_value if complete else None
+        dividends = self._dividend_totals(conn, now)
+        equity = cash + priced_value + dividends["receivable_cents"] if complete else None
         result = {"account_id": account["account_id"], "simulated": True, "currency": "USD",
                   "as_of": _iso(now), "initial_cash_cents": INITIAL_CASH_CENTS,
                   "initial_cash": _amount(INITIAL_CASH_CENTS), "cash_cents": cash, "cash": _amount(cash),
@@ -659,6 +737,9 @@ class Ledger:
                   "positions": list(sorted(positions.values(), key=lambda item: item["ticker"])),
                   "priced_market_value_cents": priced_value, "unpriced_tickers": unpriced,
                   "valuation_complete": complete, "equity_cents": equity,
+                  "dividend_income_cents": dividends["income_cents"],
+                  "dividend_paid_cents": dividends["paid_cents"],
+                  "dividend_receivable_cents": dividends["receivable_cents"],
                   "equity": _amount(equity) if equity is not None else None,
                   "realized_pnl_cents": realized, "realized_pnl": _amount(realized),
                   "unrealized_pnl_cents": unrealized if complete else None,
@@ -668,6 +749,7 @@ class Ledger:
                   "corporate_action_holds": holds,
                   "trade_count": trade_count, "last_trade_id": last_trade[0] if last_trade else None,
                   "event_count": event_count, "last_event_id": last_event[0] if last_event else None,
+                  "dividend_count":dividend_count,"last_dividend_id":last_dividend[0] if last_dividend else None,
                   "settlement_policy": "sale proceeds reserved through 16:00 ET next trading/banking day",
                   "fill_policy": "5bp adverse slippage; bid/ask when supplied, otherwise fresh last-trade simulation",
                   "tax_notice": TAX_NOTICE}
@@ -776,7 +858,10 @@ class Ledger:
             short = sum(row["realized_cents"] for row in output if row["holding_term"] == "SHORT")
             long = sum(row["realized_cents"] for row in output if row["holding_term"] == "LONG")
             holds = self._holds(conn, now)
-            return {"account_id": account["account_id"], "year": year, "simulated": True,
+            dividends = [json.loads(r[0]) for r in conn.execute("SELECT result_json FROM dividends WHERE payment_at<=?",(_iso(now),))
+                         if _ny_date(json.loads(r[0])["payment_at"]).year == year]
+            return {"account_id": account["account_id"], "year": year,
+                    "dividends": dividends, "dividend_income_cents":sum(d["amount_cents"] for d in dividends), "simulated": True,
                     "not_for_filing": True, "notice": TAX_NOTICE, "generated_at": _iso(now),
                     "method": "FIFO, fees included, unadjusted cost basis", "dispositions": output,
                     "short_term_realized_cents": short, "short_term_realized": _amount(short),

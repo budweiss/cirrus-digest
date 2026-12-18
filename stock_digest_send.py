@@ -109,7 +109,7 @@ def check_paper_report(md, at=None, home=None):
         current = ledger.snapshot()
     if report.get('snapshot') != saved_snapshot:
         raise ValueError('paper_report_snapshot_does_not_match_ledger')
-    if any(current.get(key) != saved_snapshot.get(key) for key in ('trade_count', 'last_trade_id', 'event_count', 'last_event_id')):
+    if any(current.get(key) != saved_snapshot.get(key) for key in ('trade_count', 'last_trade_id', 'event_count', 'last_event_id', 'dividend_count', 'last_dividend_id', 'dividend_paid_cents', 'dividend_receivable_cents')):
         raise ValueError('new_trade_after_snapshot_refresh_before_delivery')
     from stock_paper import account_section
     if report['account_section'] != account_section(saved_snapshot, trades, report['benchmark'], report['slot']):

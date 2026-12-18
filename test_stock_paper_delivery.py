@@ -128,6 +128,16 @@ class PaperDeliveryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.check()
 
+    def test_reconciliation_or_payment_invalidates_saved_report(self):
+        original=Ledger.snapshot
+        for field in ('dividend_count','dividend_paid_cents','dividend_receivable_cents'):
+            def changed(ledger,*args,**kwargs):
+                value=original(ledger,*args,**kwargs)
+                value[field]=value.get(field,0)+1
+                return value
+            with self.subTest(field=field),patch.object(Ledger,'snapshot',changed):
+                with self.assertRaises(ValueError):self.check()
+
     def test_report_snapshot_cannot_be_rewritten_outside_the_ledger(self):
         self.report["snapshot"]["cash_cents"] = 90_000_000
         self.report["snapshot"]["cash"] = "900000.00"

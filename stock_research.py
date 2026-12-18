@@ -6,6 +6,7 @@ The existing twice-daily sessions can call this before composing their letters.
 Runtime files belong under private/stock-research (never in Git).
 """
 import knowledge_freshness
+import stock_valuation as valuation
 import argparse
 import csv
 import hashlib
@@ -30,7 +31,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 DEFAULT_HOME = ROOT / 'private' / 'stock-research'
-VERSION = 's383-company-research-v2'
+VERSION = 's772-company-research-valuation-v3'
 UA = 'StockPickersResearch/1.0 contact cumulus@cumulustask.com'
 MAX_BYTES = 20_000_000
 REFRESH_BUDGET_SECONDS = 600
@@ -316,9 +317,10 @@ def financial_text(company, data, at):
 
 
 def market_quote(ticker, at, fetcher=fetch):
-    url = f'https://query1.finance.yahoo.com/v8/finance/chart/{ticker}?interval=1d&range=5d'
+    url = f'https://query1.finance.yahoo.com/v8/finance/chart/{ticker}?interval=1d&range=2y&events=splits'
     raw, _ = fetcher(url, ['query1.finance.yahoo.com'])
-    data = json.loads(raw)['chart']['result'][0]['meta']
+    result = json.loads(raw)['chart']['result'][0]
+    data = result['meta']
     price, stamp = data.get('regularMarketPrice'), data.get('regularMarketTime')
     if (data.get('symbol') != ticker or data.get('currency') != 'USD'
             or isinstance(price, bool) or not isinstance(price, (int, float))
@@ -331,7 +333,10 @@ def market_quote(ticker, at, fetcher=fetch):
     return {'symbol': ticker, 'currency': 'USD', 'price': price, 'quoted_at': quoted.isoformat(),
             'retrieved_at': at, 'age_hours': round(max(0, age) / 3600, 2),
             'fresh_for_research': age <= 36 * 3600, 'provider': 'Yahoo public chart', 'url': url,
-            'basis': 'regular-market observation; may be delayed; not an executable price'}
+            'basis': 'regular-market observation; may be delayed; not an executable price',
+            'split_history_verified': isinstance(result.get('events', {}), dict),
+            'split_dates': [datetime.fromtimestamp(x['date'], timezone.utc).isoformat()
+                            for x in result.get('events', {}).get('splits', {}).values()]}
 
 
 def discover(conn, company, page, parent, at):
@@ -379,6 +384,7 @@ def error_code(exc):
 
 def collect(conn, home, company, at, fetcher=fetch):
     ticker, docs, issues = company['ticker'], [], []
+    valuation_inputs = None
     cik = str(company['cik']).zfill(10)
     url = f'https://data.sec.gov/submissions/CIK{cik}.json'
     raw, _ = fetcher(url, ['data.sec.gov'])
@@ -392,7 +398,10 @@ def collect(conn, home, company, at, fetcher=fetch):
     url = f'https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json'
     try:
         raw, _ = fetcher(url, ['data.sec.gov'])
-        content, published = financial_text(company, json.loads(raw), at)
+        facts = json.loads(raw)
+        content, published = financial_text(company, facts, at)
+        try: valuation_inputs = valuation.annual_eps(company, facts, at)
+        except ValueError as exc: issues.append('Valuation: '+error_code(exc))
         docs.append(save_document(conn, home, ticker, url, 'sec_facts', name + ' reported financials',
                                   published, content, raw, at))
         conn.commit()
@@ -436,6 +445,15 @@ def collect(conn, home, company, at, fetcher=fetch):
     except Exception as exc:
         quote = None
         issues.append('Market price: ' + error_code(exc))
+    if valuation_inputs and quote:
+        try:
+            value = valuation.calculate(valuation_inputs, quote, now())
+            doc = save_document(conn, home, ticker, valuation_inputs['url'], 'valuation_analysis',
+                'Dated annual earnings valuation calculation', valuation_inputs['filed'],
+                valuation.text(value), packed({'inputs':valuation_inputs,'quote':quote}).encode(), now())
+            doc['valuation_inputs'] = valuation_inputs
+            docs.insert(1, doc)
+        except ValueError as exc: issues.append('Valuation: '+error_code(exc))
     return docs, quote, issues
 
 
@@ -468,8 +486,8 @@ Copy quotations exactly. Never join nonadjacent table cells or insert ellipses (
 Prefer complete prose sentences or the compact SEC financial-period lines for numeric evidence.
 Every factual claim must be supported by its cited quote. Clearly label your interpretations.
 Do not use numerical forecasts of your own. Prefer qualitative language in this pilot.
-Do not put current share prices or price moves in these paragraphs; the report adds them separately.
-Only a company with role held may have consider hold_for_review. Competitors and watchlist names must wait.
+You may cite the supplied dated valuation calculation. Do not treat last-reported annual EPS as TTM or forward earnings, or a multiple alone as proof of cheapness.
+Only a company with role held may have consider hold_for_review or research_reduce. A watchlist company may have research_add when supported by dated valuation and business evidence.
 Do not say something is new today merely because we first retrieved it today.
 If valuation or reliable current price is missing, consider must be wait or hold_for_review.
 Do not force a buy or sell suggestion just to fill the letter. Do not use tables or headings.
@@ -571,9 +589,11 @@ def make_draft(company, docs, quote, previous, at, caller=None, audit=None):
     # Full sources stay archived. The model receives an explicitly limited excerpt.
     excerpts = [dict(id=d['id'], kind=d['kind'], published=d['published'], title=d['title'],
                      excerpt=d['text'][:18000], total_characters=len(d['text'])) for d in docs[:4]]
+    supported_valuation = valuation.from_documents(docs[:4], quote, at)
     prompt = packed({'as_of': at, 'company': {'ticker': company['ticker'], 'name': company['name'],
                                              'role': company['role']},
-                     'price_observation': quote, 'valuation_available': False,
+                     'price_observation': quote, 'valuation_available': bool(supported_valuation),
+                     'valuation': supported_valuation,
                      'previous_unreviewed_draft': previous, 'sources': excerpts})
     def generate(raw_call):
         def call(system, text, task):
@@ -586,9 +606,9 @@ def make_draft(company, docs, quote, previous, at, caller=None, audit=None):
         for attempt in range(2):
             try:
                 draft = parse_draft(answer, shown)
-                if draft['consider'] not in ('wait', 'hold_for_review'):
+                if not supported_valuation and draft['consider'] not in ('wait', 'hold_for_review'):
                     raise ValueError('valuation_missing_action_gate')
-                if company['role'] != 'held' and draft['consider'] == 'hold_for_review':
+                if company['role'] != 'held' and draft['consider'] in ('hold_for_review', 'research_reduce'):
                     raise ValueError('cannot_hold_unheld_company')
                 # Do not send previous drafts to the critic: it can accidentally
                 # judge their old errors instead of the current revision.
@@ -599,7 +619,7 @@ def make_draft(company, docs, quote, previous, at, caller=None, audit=None):
                 issues, failure = review['issues'], 'interpretation_review_failed'
             except ValueError as exc:
                 failure = error_code(exc)
-                issues = [failure + ': Correct every reference and use exact contiguous source quotations; '
+                issues = (["Replace every occurrence of latest quarter or most recent quarter, including follow-up questions, with the exact period-ending date supported by the source."] if failure == 'name_quarter_end_not_latest' else []) + [failure + ': Correct every reference and use exact contiguous source quotations; '
                           'never combine table cells or invent missing valuation. Preserve the required schema.']
             if attempt == 0:
                 answer = call(SYSTEM, packed({'original_packet': json.loads(prompt), 'draft_to_correct': answer,
@@ -622,7 +642,7 @@ def make_draft(company, docs, quote, previous, at, caller=None, audit=None):
 def evidence_ready(docs, at):
     if not docs:
         raise ValueError('no_primary_evidence')
-    recent = [d for d in docs if d['published'] and (dt(at) - dt(d['published'])).days <= 120]
+    recent = [d for d in docs if d.get('kind') != 'valuation_analysis' and d['published'] and (dt(at) - dt(d['published'])).days <= 120]
     if not recent:
         raise ValueError('primary_evidence_older_than_120_days')
 
@@ -668,7 +688,7 @@ def render_company(company, docs, quote, draft, previous, issues, unchanged):
                   'A failed collection or source check is not a hold recommendation.', '']
     if issues:
         lines += ['Coverage gaps this run: ' + '; '.join(issues) + '.', '']
-    lines += ['Valuation and independent competitor evidence still need review before a transaction suggestion.', '']
+    lines += ['Any supplied valuation is a dated calculation, not a fair-value target; independent business and competitor evidence still require review.', '']
     return '\n'.join(lines)
 
 
