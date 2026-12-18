@@ -10,6 +10,7 @@ class Trial(unittest.TestCase):
         self.root=Path(self.tmp.name);(self.root/'config').mkdir()
         self.cfg={'trial':'s674','enabled':True,'starts_at':time.time()-60,'ends_at':time.time()+86400}
         self.save()
+        q=patch.object(t,'resident_allocations',return_value={'available':False});q.start();self.addCleanup(q.stop)
         for target,value in [('daily_context_trial.socket.gethostname','cumulus1'),('daily_context_trial.memory',48)]:
             q=patch(target,return_value=value);q.start();self.addCleanup(q.stop)
     def save(self): (self.root/'config'/t.CONTROL).write_text(json.dumps(self.cfg))
@@ -96,5 +97,51 @@ class Trial(unittest.TestCase):
         with patch.object(p.requests,'post',side_effect=RuntimeError('private')) as wire,patch('native_observation.before',return_value={}),patch.object(t,'select',return_value=65536),patch.object(t,'record') as record:
             self.assertEqual(p.ollama('synthetic',{}),'[Summarization error: RuntimeError]')
         wire.assert_called_once();self.assertTrue(record.call_args.kwargs['error'])
+
+    def diagnostic(self):
+        return json.loads((self.root/'out/daily-context-stops.jsonl').read_text().splitlines()[-1])
+    def test_pre_call_diagnostics_and_latch_preserved(self):
+        with patch.object(t,'memory',return_value=14.5): self.assertEqual(self.select(),8192)
+        row=self.diagnostic();self.assertEqual(row['reason'],'low_memory');self.assertEqual(row['available_gib'],14.5)
+        self.assertEqual(row['requested_context'],65536);self.assertEqual(row['effective_context'],8192)
+        path=self.root/'config'/t.STOP;before=path.stat().st_mtime_ns
+        with patch.object(t,'resident_allocations',side_effect=AssertionError('must not probe')):
+            self.assertEqual(self.select(),8192)
+        self.assertEqual(path.stat().st_mtime_ns,before)
+    def test_unknown_memory_reason_and_logging_failure(self):
+        with patch.object(t,'memory',side_effect=OSError('private')):self.assertEqual(self.select(),8192)
+        self.assertEqual(self.diagnostic()['reason'],'memory_unknown')
+        with patch.object(t,'stop_diagnostic',side_effect=OSError('private')):t.stop(self.root)
+        self.assertEqual(self.select(),8192)
+    def test_latch_precedes_diagnostic_even_if_disk_fails(self):
+        def check(*args):self.assertIn(str(self.root),t._STOPPED)
+        with patch.object(Path,'touch',side_effect=OSError()),patch.object(t,'stop_diagnostic',side_effect=check):
+            with self.assertRaises(OSError):t.stop(self.root)
+        self.assertEqual(self.select(),8192)
+    def test_residency_metadata_allowlist_and_no_inference(self):
+        response=Mock(status=200);response.read.return_value=json.dumps({'models':[{'name':'private-name','size':12,'size_vram':8,'context_length':4096,'private':'secret'}]}).encode()
+        conn=Mock();conn.getresponse.return_value=response
+        # Call original implementation despite the fixture's default probe mock.
+        import importlib.util
+        spec=importlib.util.spec_from_file_location('diagnostic_isolated',t.__file__);module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+        with patch.object(module.http.client,'HTTPConnection',return_value=conn):r=module.resident_allocations()
+        conn.request.assert_called_once_with('GET','/api/ps');conn.close.assert_called_once()
+        self.assertNotIn('private',json.dumps(r));self.assertNotIn('secret',json.dumps(r));self.assertEqual(r['models'][0]['context_length'],4096)
+    def test_residency_failure_is_bounded_and_content_free(self):
+        import importlib.util
+        spec=importlib.util.spec_from_file_location('diagnostic_failure',t.__file__);module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+        for status,raw in [(500,b'private'),(200,b'x'*65537),(200,b'invalid')]:
+            response=Mock(status=status);response.read.return_value=raw
+            conn=Mock();conn.getresponse.return_value=response
+            with patch.object(module.http.client,'HTTPConnection',return_value=conn) as factory:
+                self.assertEqual(module.resident_allocations(),{'available':False})
+            factory.assert_called_once_with('127.0.0.1',11434,timeout=1)
+            response.read.assert_called_once_with(65537)
+        with patch.object(module.http.client,'HTTPConnection') as factory:
+            factory.return_value.request.side_effect=TimeoutError('private')
+            self.assertEqual(module.resident_allocations(),{'available':False})
+    def test_post_call_reason(self):
+        t.record(self.root,65536,self.good(done_reason='length'),20)
+        self.assertEqual(self.diagnostic()['reason'],'finish_length')
 
 if __name__=='__main__':unittest.main()

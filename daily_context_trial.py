@@ -1,5 +1,6 @@
 """S674/S685: guarded C1 daily-caller context policy; numeric-only, no inference."""
 import json, math, os, socket, time
+import http.client
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -11,10 +12,54 @@ def memory():
     rows = dict(line.split(':', 1) for line in Path('/proc/meminfo').read_text().splitlines())
     return float(rows['MemAvailable'].split()[0]) / 1048576
 
-def stop(root):
+def numeric(value):
+    return type(value) in (int, float) and math.isfinite(value) and value >= 0
+
+def resident_allocations():
+    """Metadata GET only; fixed local address, no redirects or model load."""
+    conn = http.client.HTTPConnection('127.0.0.1', 11434, timeout=1)
+    try:
+        conn.request('GET', '/api/ps')
+        response = conn.getresponse()
+        raw = response.read(65537)
+        if response.status != 200 or len(raw) > 65536: raise ValueError()
+        models = json.loads(raw)['models']
+        if not isinstance(models, list) or len(models) > 32: raise ValueError()
+        rows = []
+        for model in models:
+            row = {k: model[k] for k in ('size', 'size_vram', 'context_length')
+                   if numeric(model.get(k))}
+            row['target_model'] = model.get('name') == 'gpt-oss:120b'
+            rows.append(row)
+        return {'available': True, 'models': rows}
+    except Exception:
+        return {'available': False}
+    finally:
+        conn.close()
+
+def stop_diagnostic(root, reason, available_gib=None, requested_context=65536):
+    # No free-form reasons, URLs, model names, exceptions or response contents.
+    reasons = {'manual', 'low_memory', 'memory_unknown', 'control_or_monitor_failure',
+               'monitor_failure', 'error', 'empty', 'finish_length', 'wall_regression',
+               'load_regression', 'memory_regression'}
+    row = {'ts': time.time(), 'reason': reason if reason in reasons else 'manual',
+           'requested_context': requested_context if requested_context in (8192, 65536) else None,
+           'effective_context': 8192, 'available_gib': available_gib if numeric(available_gib) else None,
+           'resident_allocations': resident_allocations()}
+    path = Path(root)/'out/daily-context-stops.jsonl'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY|os.O_CREAT|os.O_APPEND, 0o600)
+    with os.fdopen(fd, 'a') as f: f.write(json.dumps(row, allow_nan=False)+'\n')
+
+def stop(root, reason='manual', available_gib=None):
+    # Latch BEFORE diagnostics. Diagnostic failures must never undo a stop.
     _STOPPED.add(str(root))
     path = Path(root)/'config'/STOP
-    path.touch(mode=0o600, exist_ok=True)
+    try:
+        path.touch(mode=0o600, exist_ok=True)
+    finally:
+        try: stop_diagnostic(root, reason, available_gib)
+        except Exception: pass
 
 def settings(root):
     return json.loads((Path(root)/'config'/CONTROL).read_text())
@@ -25,6 +70,7 @@ def select(root, endpoint, model):
     u = urlparse(endpoint)
     if model != 'gpt-oss:120b' or u.scheme != 'http' or u.hostname not in ('localhost','127.0.0.1','::1') or u.port != 11434 or u.path not in ('','/'):
         return 8192
+    failure_reason = 'control_or_monitor_failure'
     try:
         cfg=settings(root)
         if cfg.get('trial') != 's674' or cfg.get('enabled') is not True: return 8192
@@ -38,7 +84,10 @@ def select(root, endpoint, model):
             if not cfg['starts_at'] <= time.time() < cfg['ends_at']: return 8192
             if cfg['ends_at']-cfg['starts_at'] > 4*86400: return 8192
         else: return 8192
-        if memory() < 32: stop(root); return 8192
+        failure_reason = 'memory_unknown'
+        available = memory()
+        if available < 32: stop(root, 'low_memory', available); return 8192
+        failure_reason = 'monitor_failure'
         # Prove the numeric monitor can be opened before admitting a trial call.
         ledger=Path(root)/'out/daily-context-trial.jsonl'
         ledger.parent.mkdir(parents=True,exist_ok=True)
@@ -47,7 +96,7 @@ def select(root, endpoint, model):
     except Exception:
         # Unknown monitoring while enabled ends the trial; absent control is inactive.
         if (Path(root)/'config'/CONTROL).exists():
-            try: stop(root)
+            try: stop(root, failure_reason)
             except Exception: pass
         return 8192
 
@@ -74,11 +123,13 @@ def record(root, context, data=None, elapsed=None, error=False, observation=None
         row['load_regression']=row.get('load_seconds',0)>12.308*1.2
         row['memory_regression']=row.get('available_gib',0)<32
         row['rollback']=any(row[k] for k in ['error','empty','finish_length','wall_regression','load_regression','memory_regression'])
-        if row['rollback']:stop(root)
+        if row['rollback']:
+            reason = next(k for k in ('error','empty','finish_length','wall_regression','load_regression','memory_regression') if row[k])
+            stop(root, 'memory_unknown' if row.get('memory_unknown') and reason == 'memory_regression' else reason, row.get('available_gib'))
         path=Path(root)/'out/daily-context-trial.jsonl';path.parent.mkdir(parents=True,exist_ok=True)
         fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_APPEND,0o600)
         with os.fdopen(fd,'a') as f:f.write(json.dumps(row,allow_nan=False)+'\n')
     except Exception:
         # Loss of trial monitoring ends the trial; original answer semantics survive.
-        try:stop(root)
+        try:stop(root, 'monitor_failure')
         except Exception:pass
