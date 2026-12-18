@@ -185,7 +185,12 @@ class Live:
                 "swapped one until someone logs in (12-18 outage)")
 
     def restart(self):
-        _run(self.box["restart"], timeout=120)
+        # Both the upgrade and rollback call this path. Missing logging must
+        # fail closed, never fall back to an unrecorded service restart.
+        _run(["sudo", "-n", "/usr/local/bin/cowork-change",
+              "--by", "cloudflared-updater", "--why",
+              "Apply or roll back the scheduled cloudflared binary update",
+              "--", *self.box["restart"][2:]], timeout=120)
 
     def place(self, src, dest):
         """Copy src over the binary the connector executes."""
@@ -386,6 +391,26 @@ class Fake:
 def selftest():
     # wait=0 everywhere: a fake that never comes up fails at once, not after 90s.
     cases = []
+    from unittest.mock import patch
+    for platform, box in BOXES.items():
+        live = Live.__new__(Live)
+        live.box = box
+        with patch(__name__ + "._run") as call:
+            live.restart()
+            argv = call.call_args.args[0]
+            cases.append((platform + " restart records actor and reason before service command",
+                          call.call_count == 1 and
+                          argv[:3] == ["sudo", "-n", "/usr/local/bin/cowork-change"] and
+                          argv[3:5] == ["--by", "cloudflared-updater"] and
+                          argv[5] == "--why" and bool(argv[6]) and
+                          argv[7:] == ["--", *box["restart"][2:]]))
+        with patch(__name__ + "._run", side_effect=RuntimeError("logging unavailable")) as call:
+            try:
+                live.restart()
+            except RuntimeError:
+                cases.append((platform + " logging failure has no unlogged fallback", call.call_count == 1))
+            else:
+                cases.append((platform + " logging failure propagates", False))
     with tempfile.TemporaryDirectory() as t:
         f = Fake(t)
         (f.work / "cloudflared.prev").write_text("old")
