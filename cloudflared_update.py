@@ -19,6 +19,13 @@ behind until an advisory found them. So once a night, per box, an hour apart
      version as failed so the next night does not retry it. model_health's
      check_cloudflared keeps reporting the drift and shows this job's last result.
 
+S772: on CIRRUS, Little Snitch identifies brew's ad-hoc-signed cloudflared by its
+file hash. A swapped binary started while nobody is logged in gets temporary
+deny rules that last until a login, and they cover the restored old binary too:
+on 12-18 the rollback could not reconnect and the tunnel was down for 4.5 hours.
+So while Little Snitch is installed and the binary has no Developer ID, a run
+reports `held` and changes nothing; update it in a supervised session (--force).
+
 Usage: cloudflared_update.py [--check | --force | --selftest]
   --check     say what a run would do; changes nothing
   --force     reinstall + restart + verify even when current (proves the path)
@@ -58,6 +65,7 @@ BOXES = {
               "restart": ["sudo", "-n", "systemctl", "restart", "cloudflared"]},
 }
 BREW = "/opt/homebrew/bin/brew"
+LITTLE_SNITCH = "/Applications/Little Snitch.app"
 BREW_ENV = dict(os.environ, HOME=str(Path.home()), HOMEBREW_NO_AUTO_UPDATE="1",
                 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK="1", HOMEBREW_NO_ENV_HINTS="1",
                 HOMEBREW_NO_ANALYTICS="1",
@@ -162,6 +170,20 @@ class Live:
         _run(["sudo", "-n", "dpkg", "-i", str(deb)], timeout=300)
         return f"{deb.name} sha256 {want[:12]}… matches GitHub"
 
+    def update_blocker(self):
+        """S772: why an unattended binary swap would cut the connector off, or ''."""
+        if not self.darwin or not os.path.exists(LITTLE_SNITCH):
+            return ""
+        try:
+            sig = subprocess.run(["codesign", "-dv", os.path.realpath(self.box["binary"])],
+                                 capture_output=True, text=True, timeout=20).stderr
+        except Exception:  # noqa: BLE001 -- unreadable signature: assume the worst
+            sig = ""
+        if "TeamIdentifier=" in sig and "TeamIdentifier=not set" not in sig:
+            return ""
+        return ("Little Snitch identifies this unsigned binary by file hash and blocks a "
+                "swapped one until someone logs in (12-18 outage)")
+
     def restart(self):
         _run(self.box["restart"], timeout=120)
 
@@ -207,6 +229,11 @@ def run(ops, state, check=False, force=False, wait=90):
     rec["target"] = f"{target} ({source})"
     if vt(running) >= vt(target) and not force:
         rec.update(result="current", failed_version="", detail=f"{source} offers {target}")
+        return 0, rec
+    blocker = ops.update_blocker()
+    if blocker and not force:
+        rec.update(result="held", detail=f"{running} -> {target} needs a supervised "
+                   f"session (--force): {blocker}")
         return 0, rec
     if target == rec["failed_version"] and not force:
         rec.update(result="skipped", detail=f"{target} was rolled back before; not retrying it")
@@ -305,7 +332,7 @@ def main(argv):
         # S517: feed the daily missed/failed-job monitor, not only our own log.
         import job_status
         job_status.record("cloudflaredupdate", ok=(code == 0 and rec.get("result") in
-                          {"current", "upgraded", "reinstalled"}),
+                          {"current", "upgraded", "reinstalled", "held"}),
                           note=rec.get("result", "unknown") + (
                               ": " + rec.get("detail", "").split(":")[0]
                               if rec.get("result") == "error" else ""))
@@ -322,6 +349,7 @@ class Fake:
         self.box = {"name": "fake", "binary": str(self.bin), "self": "self", "peer": "peer"}
         self.proc = (running, 4, "id-0")
         self.tgt, self.peer, self.comes_up, self.restarts = target, peer, comes_up, 0
+        self.blocker = ""
 
     def connector(self):
         return self.proc
@@ -334,6 +362,9 @@ class Fake:
 
     def answers(self, url):
         return self.peer if url == "peer" else self.proc[1] > 0
+
+    def update_blocker(self):
+        return self.blocker
 
     def install(self, version, reinstall):
         self.bin.write_text("v" + version)
@@ -401,6 +432,16 @@ def selftest():
         cases.append(("install failure -> no restart, not marked failed",
                       code == 1 and r["result"] == "install-failed" and f.restarts == 0
                       and not r["failed_version"] and f.binary_version() == "1.0.1"))
+    with tempfile.TemporaryDirectory() as t:
+        f = Fake(t)
+        f.blocker = "firewall pins the binary"
+        code, r = run(f, {"failed_version": "1.0.2"}, wait=0)
+        cases.append(("firewall hold -> held, ok, nothing swapped or restarted",
+                      code == 0 and r["result"] == "held" and f.restarts == 0
+                      and f.binary_version() == "1.0.1" and r["failed_version"] == "1.0.2"))
+        code, r = run(f, {}, force=True, wait=0)
+        cases.append(("--force still upgrades under a hold (supervised path)",
+                      code == 0 and r["result"] == "reinstalled" and f.restarts == 1))
     for name, ok in cases:
         print(("PASS " if ok else "FAIL ") + name)
     return 0 if all(ok for _, ok in cases) else 1
