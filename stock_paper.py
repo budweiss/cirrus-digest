@@ -329,7 +329,7 @@ def tax_export(home, ledger, year):
 def selftest():
     """Run the existing synthetic regression suite through the build gate."""
     import unittest
-    suite = unittest.defaultTestLoader.loadTestsFromName('test_stock_paper')
+    suite = unittest.defaultTestLoader.discover(str(Path(__file__).resolve().parent), pattern='test_stock*.py')
     return unittest.TextTestRunner(verbosity=1).run(suite).wasSuccessful()
 
 def main(argv=None):
