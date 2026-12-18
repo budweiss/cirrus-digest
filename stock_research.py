@@ -214,12 +214,12 @@ class Page(HTMLParser):
         a = dict(attrs)
         if tag in self.SKIP:
             self.skip.append(tag)
-        if tag == 'meta' and (a.get('property') or a.get('name', '')).lower() in (
+        if tag == 'meta' and (a.get('property') or a.get('name') or '').lower() in (
                 'article:published_time', 'date', 'datepublished', 'pubdate'):
-            self.dates.append(a.get('content', ''))
+            self.dates.append(a.get('content') or '')
         if tag == 'time' and a.get('datetime'):
             self.dates.append(a['datetime'])
-        if tag == 'time' or set(a.get('class', '').split()) & {
+        if tag == 'time' or set((a.get('class') or '').split()) & {
                 'article-date', 'release-date', 'news-date', 'date', 'published', 'published-date', 'module_date-text'}:
             self.date_tag = tag
         if tag == 'a' and a.get('href'):

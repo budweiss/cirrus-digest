@@ -39,6 +39,13 @@ def quote_fetch(meta):
 
 
 class ResearchTests(unittest.TestCase):
+    def test_valueless_html_attributes_preserve_text_and_publication_date(self):
+        page = s.Page('<meta name><meta property="article:published_time" content>'
+                      '<div class><p>Synthetic issuer announcement.</p></div>'
+                      '<meta name="date" content="2026-10-01">')
+        self.assertIn('Synthetic issuer announcement.', page.text)
+        self.assertEqual(page.published, '2026-10-01')
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.home = Path(self.temp.name)
