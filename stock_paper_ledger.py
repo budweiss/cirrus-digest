@@ -869,7 +869,7 @@ class Ledger:
                     "total_realized_cents": short + long, "total_realized": _amount(short + long),
                     "possible_wash_sale_count": sum(bool(row["possible_wash_sale"]) for row in output),
                     "open_wash_window_count": sum(bool(row["wash_window_open"]) for row in output),
-                    "tax_review_required": bool(holds or any(row["possible_wash_sale"] or row["wash_window_open"] for row in output)),
+                    "tax_review_required": bool(holds or dividends or any(row["possible_wash_sale"] or row["wash_window_open"] for row in output)),
                     "corporate_action_holds": holds,
                     "sources": ["https://www.irs.gov/publications/p550",
                                 "https://www.sec.gov/exams/educationhelpguidesfaqs/t1-faq"]}

@@ -41,6 +41,7 @@ class DividendTests(unittest.TestCase):
         self.assertEqual(paid['cash_cents'],before['cash_cents']+500)
         self.assertEqual(self.ledger.list_trades(),self.before_trades)
         self.assertEqual(self.ledger.export_tax(2026)['dividend_income_cents'],500)
+        self.assertTrue(self.ledger.export_tax(2026)['tax_review_required'])
         for table in ('events','dividends'):
             with self.assertRaises(sqlite3.IntegrityError):self.ledger._conn.execute('DELETE FROM '+table)
         self.ledger.close();self.ledger=Ledger(self.path,now=lambda:self.now)
