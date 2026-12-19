@@ -30,8 +30,9 @@ HOSTS = ('nvidia.com','amd.com','micron.com','research.google','ai.google.dev')
 MODEL_ORGS = ('google','microsoft','meta-llama','Qwen','NVIDIA','ibm-granite')
 CONTEXT = ('CIRRUS is a Mac Studio running schedules and delivery; CUMULUS1 handles '
     'collection and private state. CUMULUS1 and CUMULUS2 are NVIDIA DGX Spark ARM64 Linux machines; '
-    'CUMULUS2 serves qwen3.8-27b-fp8. Apple-only MLX releases apply to CIRRUS or future STRATUS Macs, '
-    'never directly to the Linux DGX Spark serving runtime. SMTP sends email; browser automation is used '
+    'CUMULUS2 serves qwen3.8-27b-fp8. MLX is mainly for Apple silicon (CIRRUS, future STRATUS Macs), '
+    'but its releases can include a CUDA backend: do not call CUDA/Linux changes Apple-only, and do not '
+    'claim they affect the DGX Sparks, which do not run MLX today. SMTP sends email; browser automation is used '
     'for web workflows and verification. Existing stack: '
     'vLLM, Ollama, MLX, llama.cpp, Qdrant, LiteLLM, Playwright, Tailscale. '
     'For Tailscale prioritize security fixes and macOS/Linux connectivity changes; '

@@ -183,4 +183,13 @@ class TwoFailedDaysInARow(unittest.TestCase):
             self.assertEqual(scan.main(),1)
         ledger.record.assert_not_called();send.assert_not_called()
 
+class MlxCudaPremise(unittest.TestCase):
+    # S787: 12-17..12-19 held. The context said MLX releases "never" apply to the
+    # Linux DGX Sparks, so the draft called MLX v0.33.0's CUDA changes Apple-only and
+    # the reviewer (rightly) rejected it every day while the source stayed queued.
+    def test_context_does_not_force_apple_only_for_cuda(self):
+        self.assertNotIn('never directly to the Linux DGX Spark', scan.CONTEXT)
+        self.assertIn('CUDA backend', scan.CONTEXT)
+        self.assertIn('do not run MLX today', scan.CONTEXT)
+
 if __name__=='__main__':unittest.main()
