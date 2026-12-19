@@ -15,7 +15,12 @@ def check(path=PATH,now=None):
         # S497: pass through what the controller already reports (fresh data only), so
         # the CIRRUS watchdog can name a stuck job and warn before a qualification lapses.
         # The ok/reason verdict that Skywarden shares is unchanged.
-        extra={'unsettled':data.get('unsettled') or [],'qualifications':data.get('qualifications') or []}
+        # S787: the controller's own reason too (worker, error, short detail), so the
+        # watchdog can say "gpt-oss not loaded on cumulus1" instead of "controller down".
+        errs=[{k:str(e.get(k,''))[:80] for k in ('worker','error','detail') if k in e}
+              for e in (data.get('errors') or [])[:5] if isinstance(e,dict)]
+        extra={'unsettled':data.get('unsettled') or [],'qualifications':data.get('qualifications') or [],
+               'errors':errs}
         if not isinstance(data['workers'], list) or len(data['workers'])!=2 or data.get('ok') is not True:
             return dict(extra,ok=False,reason='fleet controller reports degraded resources or unresolved pilot')
         return dict(extra,ok=True,reason='both workers observed; production recovery remains with Skywarden')

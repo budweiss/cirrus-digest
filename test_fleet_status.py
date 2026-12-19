@@ -46,6 +46,22 @@ class StatusTests(unittest.TestCase):
   self.assertEqual(w.fleet_findings(auto,now),[])                        # 24-48 h: automatic renewal's turn (P2)
   self.assertEqual(w.fleet_findings({'ok':False},now),[w.FLEET_DEGRADED])  # unexplained degradation stays visible
   self.assertEqual(w.fleet_findings(None,now),[w.FLEET_DEGRADED])
+ def test_watchdog_names_the_worker_reason_not_controller_down(self):
+  # S787 tw-9b2362aba4: gpt-oss evicted on C1 read as "fleet controller unavailable".
+  import cirrus_watchdog as w
+  with tempfile.TemporaryDirectory() as tmp:
+   p=Path(tmp)/'status.json'
+   p.write_text(json.dumps({'observed':999,'ok':False,'workers':[1],'errors':[
+       {'worker':'cumulus1-gptoss','error':'RuntimeError','detail':'model_not_listed:gpt-oss:120b','extra':'x'}]}))
+   r=f.check(p,1000);self.assertEqual(r['errors'],[{'worker':'cumulus1-gptoss','error':'RuntimeError','detail':'model_not_listed:gpt-oss:120b'}])
+  found=w.fleet_findings(r,1_800_000_000)
+  self.assertEqual(len(found),1);self.assertIn('cumulus1-gptoss: gpt-oss:120b not loaded',found[0])
+  self.assertNotIn('controller unavailable',found[0]);self.assertIn('controller up',found[0])
+  old=w.fleet_findings({'ok':False,'errors':[{'worker':'cumulus1-gptoss','error':'StopIteration','detail':''}]},0)
+  self.assertIn('gpt-oss:120b not loaded',old[0])                       # pre-S787 controller wording
+  net=w.fleet_findings({'ok':False,'errors':[{'worker':'cumulus2-qwen','error':'URLError','detail':'No route to host'}]},0)
+  self.assertIn('cumulus2-qwen: URLError (No route to host)',net[0])
+  self.assertEqual(found,w.fleet_findings(r,1_800_000_600))              # stable wording -> one alert per episode
  def test_watchdog_gives_the_auto_clearer_time_before_alerting(self):
   # S497 P1: fleet_autoreconcile clears no-delivery stuck jobs within ~20 min;
   # the human alert waits STUCK_GRACE_S so it fires only if that did not happen.

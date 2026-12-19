@@ -298,6 +298,28 @@ def fleet_controller_health():
 
 
 FLEET_DEGRADED = "CUMULUS fleet controller unavailable/degraded; observation only, no failover"
+# S787 (Telewarden tw-9b2362aba4): 581 "controller unavailable" lines since 11-03 were
+# almost all one worker reporting its model not loaded: cumulus1's :8000 proxy lists
+# gpt-oss:120b only while Ollama holds it, so a reboot, another model taking the memory
+# (12-16: a scratch review loading medgemma-text at 64K) or a num_ctx reload reads as
+# "down". When the controller gives a reason, name it; the controller itself is up.
+FLEET_WORKER = "CUMULUS fleet worker degraded: %s; controller up, observation only, no failover"
+FLEET_MODELS = {"cumulus1-gptoss": "gpt-oss:120b", "cumulus2-qwen": "qwen3.8-27b-fp8"}
+
+
+def fleet_reason(data):
+    parts = []
+    for e in (data.get("errors") or [])[:2]:
+        if not isinstance(e, dict):
+            continue
+        who = str(e.get("worker") or "controller")[:40]
+        err, detail = str(e.get("error", ""))[:40], str(e.get("detail", ""))[:60]
+        if err == "StopIteration" or detail.startswith("model_not_listed"):
+            model = FLEET_MODELS.get(who) or detail.partition(":")[2] or "its model"
+            parts.append("%s: %s not loaded (memory taken by another model, a reload or a restart)" % (who, model))
+        else:
+            parts.append("%s: %s%s" % (who, err or "error", " (%s)" % detail if detail else ""))
+    return "; ".join(parts)
 # S497 P1: fleet_autoreconcile (CUMULUS, every 10 min, after 10 min of silence) clears
 # no-delivery stuck jobs. The human alert waits this long so it only fires when that
 # did not happen (delivering project, busy worker, daily cap, refused step).
@@ -349,7 +371,8 @@ def fleet_findings(data, now=None, seen=None):
         for jid in [k for k in seen if k not in current]:
             del seen[jid]
     if data.get("ok") is not True and not out and not waiting:
-        out.append(FLEET_DEGRADED)
+        why = fleet_reason(data)
+        out.append(FLEET_WORKER % why if why else FLEET_DEGRADED)
     return out
 
 
