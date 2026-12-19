@@ -1,4 +1,4 @@
-import unittest
+import json,unittest
 from unittest.mock import patch
 import environment_scan as scan
 
@@ -201,5 +201,22 @@ class MlxCudaPremise(unittest.TestCase):
         rows=[{'title':'t','url':'https://github.com/x/y','text':'a release note with enough words in it'}]
         self.assertEqual(scan.review(rows,'',caller=caller),[])
         self.assertIn('ADOPT means a suggestion for Buddy to review, not an install', prompts[1])
+
+class ParseTolerance(unittest.TestCase):
+    def test_prose_around_the_object_parses_and_garbage_still_fails(self):
+        self.assertEqual(scan.parse('Here is the review:\n{"approved":true,"problems":[]}\nDone.'),
+                         {'approved':True,'problems':[]})
+        self.assertEqual(scan.parse('```json\n{"findings":[]}\n```'),{'findings':[]})
+        with self.assertRaises(ValueError):scan.parse('no json here')
+        with self.assertRaises(ValueError):scan.parse('{"approved": tru')
+
+    def test_unparseable_reply_is_described_without_content(self):
+        got=[]
+        replies=iter(['{"findings":[]} ok','{"approved":',  '{"findings":[]}','not json'])
+        rows=[{'title':'t','url':'https://github.com/x/y','text':'a release note with enough words in it'}]
+        with self.assertRaises(scan.ReviewFailed):
+            scan.review(rows,'',caller=lambda p:next(replies),audit=got.append)
+        self.assertEqual(got[-1]['call'],'review');self.assertEqual(got[-1]['reply']['first'],'n')
+        self.assertNotIn('not json',json.dumps(got))
 
 if __name__=='__main__':unittest.main()
