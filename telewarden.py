@@ -456,7 +456,28 @@ def sky_items(text):
     return [x for x in parts if sky_warning(x)][:20]
 
 
+# S785: Skywarden's daily pass restates an issue that already has a decision and an
+# owner ("confirmed REFUSED disposition already on file, owner Cowork implementation
+# review; no new action"; "ledger incident is pre-existing (already under Cowork
+# implementation review)"). Read as a warning, each restatement refreshed the case,
+# so it never went quiet: rime-health counted 15 times 12-13 to 12-18 and the
+# foundationrenewalcumulus sentence 9 times since 11-30, both parked "waiting for a
+# session" with nothing for a session to do. Both halves are required -- an existing
+# disposition AND "nothing new" -- so a report that a client request is stuck, or that
+# an owner merely exists, still counts. If Skywarden stops saying it is already
+# handled, the next finding reopens the case as before.
+SKY_ALREADY_HANDLED_RE = re.compile(
+    r"(?i)\balready (?:on file|under\b|assigned\b|dispositioned|owned)")
+SKY_NOTHING_NEW_RE = re.compile(r"(?i)\b(?:no new action|pre-existing|preexisting)\b")
+
+
+def sky_restatement(text):
+    return bool(SKY_ALREADY_HANDLED_RE.search(text) and SKY_NOTHING_NEW_RE.search(text))
+
+
 def sky_warning(text):
+    if sky_restatement(text):
+        return False
     # A healthy service may still have unfinished requests. Only discard the
     # superseded diagnosis before an explicit all-clear, not the remaining work.
     clear = SKY_ALLCLEAR_RE.search(text)
@@ -1693,6 +1714,28 @@ def selftest():
                 check("S685: the reader script passes the full text, held flag and kind",
                       '"held": held' in _SKY_SCRIPT and 'r.get("summary")' in _SKY_SCRIPT
                       and '"kind"' in _SKY_SCRIPT and "telewarden-lease" in _SKY_LEASE)
+                # S785: the 12-18 10:01 pass, shortened. Both findings restate an issue
+                # that already has a disposition and an owner; the stuck-request report
+                # names an owner but not "nothing new", so it still counts.
+                s3 = sky_items(
+                    "Daily check 12-18\n"
+                    "rime-health.service: still FAILED (exit 1, \"daily report still unconfirmed after "
+                    "retries\"), active-failed since 09:35 EST today; not on restart/ticket allowlist "
+                    "— confirmed REFUSED disposition already on file, owner Cowork implementation "
+                    "review; no new action.\n"
+                    "Underlying \"failed_runs:foundationrenewalcumulus\" ledger incident is pre-existing "
+                    "(already under Cowork implementation review).")
+                s4 = sky_items(
+                    "Daily check 12-17\n"
+                    "cirrus-intake: loop itself healthy (last completed poll 5.5m ago, not stale). But 2 "
+                    "client requests are stuck: both blocked_on_evidence. Tried file_repair_ticket — "
+                    "REFUSED: already assigned to Cowork implementation review. Reporting only.")
+                s5 = sky_items("Daily check\nrime-health.service: FAILED again (exit 1), new error text.")
+                check("S785: a restated, already-dispositioned finding is not a new occurrence",
+                      s3 == [] and len(s4) == 1 and sky_key(s4[0]) == "intake"
+                      and len(s5) == 1 and sky_key(s5[0]) == "rimehealth"
+                      and sky_items("Daily check\nNot alerting — stale, already surfaced.")
+                      == ["Not alerting — stale, already surfaced."])
             wd = lambda t: classify({"job": "cirrus_watchdog", "text": t, "source": "cirrus"})[0]
             check("S701: a watchdog repair is info (no case); a degraded report is a warning",
                   wd("🔧 *CIRRUS watchdog* (repaired):\n• com.cirrus.bot: kickstart OK") == "info"
