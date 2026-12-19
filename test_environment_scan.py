@@ -192,4 +192,14 @@ class MlxCudaPremise(unittest.TestCase):
         self.assertIn('CUDA backend', scan.CONTEXT)
         self.assertIn('do not run MLX today', scan.CONTEXT)
 
+    def test_reviewer_gets_the_same_adopt_definition_as_the_drafter(self):
+        # S787: the 15:11 dry run's first review rejected ADOPT as "an install".
+        prompts=[]
+        def caller(p):
+            prompts.append(p)
+            return '{"findings":[]}' if len(prompts)==1 else '{"approved":true,"problems":[]}'
+        rows=[{'title':'t','url':'https://github.com/x/y','text':'a release note with enough words in it'}]
+        self.assertEqual(scan.review(rows,'',caller=caller),[])
+        self.assertIn('ADOPT means a suggestion for Buddy to review, not an install', prompts[1])
+
 if __name__=='__main__':unittest.main()
