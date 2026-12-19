@@ -11,7 +11,7 @@ STATUSES = {'running', 'preview', 'sent', 'already_sent', 'failed', 'complete', 
 COUNTS = {'recipients', 'holdings', 'verified_quotes', 'sources', 'source_gaps', 'rules_reviewed',
           'unknown_input_fields', 'accepted_companies', 'decisions', 'filled', 'trials', 'fetched',
           'adopted', 'due_reviews', 'reviewed', 'prior_reviews'}
-FLAGS = {'export_stale', 'extra_email', 'telegram_confirmed'}
+FLAGS = {'export_stale', 'extra_email', 'telegram_confirmed', 'narrative_withheld'}
 
 
 def summary(data):

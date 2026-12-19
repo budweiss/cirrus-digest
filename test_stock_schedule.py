@@ -793,6 +793,38 @@ class ScheduleChecks(unittest.TestCase):
         self.assertEqual(report.count('| EX'),18)
         self.assertIn('13 comparable row(s) were left out',report)
 
+    def test_rejected_scorecard_narrative_is_withheld_but_the_report_still_ships(self):
+        # S785: a review rejection failed the whole run (10-31, 11-07, 11-14, 12-19).
+        from pathlib import Path
+        from contextlib import nullcontext
+        rows=[self.observation(i,quote_chars=10) for i in range(3)]
+        def rejected(system,data,task,audit=None):
+            raise ValueError('weekly_review_failed')
+        def other_failure(system,data,task,audit=None):
+            raise ValueError('review_schema_invalid')
+        for prose,expect in ((rejected,'withheld'),(other_failure,'raises')):
+            with self.subTest(expect=expect),tempfile.TemporaryDirectory() as td:
+                folder=Path(td);account={'decisions':[],'report':'Synthetic canonical account','report_id':'fixture'}
+                with patch.object(S,'ROOT',folder),patch.object(S,'HOME',folder),patch.object(S,'snapshot',return_value=account), \
+                        patch.object(S.media,'lease',return_value=nullcontext()),patch.object(S,'Ledger'), \
+                        patch.object(S.paper,'tax_export',return_value={}),patch.object(S,'policy',return_value='Synthetic policy'), \
+                        patch.object(S,'fixed_observations',return_value=(rows,3)), \
+                        patch.object(S.media,'token_count',side_effect=lambda text:len(text)//4), \
+                        patch.object(S,'checked_prose',side_effect=prose):
+                    if expect=='raises':
+                        with self.assertRaisesRegex(ValueError,'review_schema_invalid'):
+                            S.scorecard(False,'2026-12-19',folder)
+                        continue
+                    result=S.scorecard(False,'2026-12-19',folder)
+                report=(folder/'preview.md').read_text()
+                self.assertTrue(result['narrative_withheld']);self.assertEqual(result['status'],'preview')
+                self.assertIn('did not pass this week\'s independent review, so it is withheld',report)
+                self.assertIn('3 fixed-window observation(s) have verified prices',report)
+                self.assertIn('Synthetic canonical account',report)
+                self.assertEqual(report.count('| EX'),3)
+                self.assertNotIn('Synthetic reason.',report)
+                self.assertFalse((folder/'fixed-window-reviews').exists())
+
     def test_only_comparable_rows_are_narrated_and_the_rest_counted(self):
         from pathlib import Path
         from contextlib import nullcontext
