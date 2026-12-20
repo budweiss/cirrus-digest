@@ -365,7 +365,7 @@ def choose(evidence,account,replies,date,slot,caller=None,audit=None,public=None
         'The example numbers are schema placeholders, never proposed orders. '+research_checks.INSTRUCTIONS)
     feedback_text='';held=None
     if not evidence['companies']:
-        return {'request_id':'server-'+date+'-'+slot,'decisions':[]},'No trades: no company passed the source/research review. Collect verified primary evidence before considering any paper decision.'
+        raise ValueError('no_accepted_research')
     deferred=fit_decision_context(knowledge_freshness.apply(system,media.MODEL),context,public or {})
     if deferred and audit:audit({'stage':'context','newsletters_deferred':len(deferred)})
     # S681: keep the exact decision context (private, this run folder) so a held

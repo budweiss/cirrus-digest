@@ -16,6 +16,20 @@ DEC={'research_checks':dict(CHECKS),'decisions':[{'ticker':'EXAMPLE','action':'H
     'explanation':'No trades while valuation evidence remains incomplete; the primary filing remains context.'}
 
 class ScheduleChecks(unittest.TestCase):
+    def test_empty_research_cannot_report_a_passed_selection(self):
+        caller=unittest.mock.Mock()
+        with self.assertRaisesRegex(ValueError,'^no_accepted_research$'):
+            S.choose({'companies':[]},{},{},'2026-10-14','pm',caller=caller)
+        caller.assert_not_called()
+
+    def test_empty_research_failure_alerts_even_when_report_was_delivered(self):
+        value={'status':'sent','decision_review':'failed_no_accepted_research','job':'pm','date':'2026-10-29'}
+        with tempfile.TemporaryDirectory() as td:
+            result,record,notice=self._dispatch_pm(td,value)
+        self.assertNotIn('held_once',result)
+        record.assert_called_once_with('pm',False,'status=sent decision_review=failed_no_accepted_research')
+        self.assertIn('needs attention',notice.call_args[0][0])
+
     def test_daily_collects_research_before_quoting_all_accepted_candidates(self):
         from pathlib import Path
         events=[]
