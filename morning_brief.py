@@ -504,6 +504,7 @@ def compose():
         try:   # S750 renewal plan step 5: which records the 10:00 review left unrenewed
             import foundation_renewal_auto
             lines += foundation_renewal_auto.brief_lines()
+            lines += foundation_renewal_auto.maintenance_lines(PROJECT_DIR / "logs")
         except Exception as exc:
             lines.append("• ⚠️ renewal pending list unreadable (%s)" % type(exc).__name__)
         lines.append("")

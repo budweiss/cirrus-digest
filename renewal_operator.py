@@ -187,6 +187,7 @@ def apply(packets, built, regs, log=None):
         tmp.chmod(0o600)
         os.replace(str(tmp), str(path))
     stub = lambda *_, **__: {"verdict": "unsure", "issue_type": "other", "reason": "operator evidence rerun"}
+    stub.evidence_only = True
     with (fra.EVROOT / "foundation-renewal-auto.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)   # the 10:00 review still running: try later
         result = fra.run_once(reviewer=stub, apply=True)

@@ -257,6 +257,18 @@ def qualification_shape_valid(case, text):
     return F.valid(task, text, user)
 
 
+def synthesis_heading(raw, user):
+    """Only the first line is supplied by assemble(). Keep all claims verbatim."""
+    from alopecia_synthesis import _header, validate_synthesis
+    head = _header(user)
+    if not head or not validate_synthesis(raw, user):
+        return raw
+    title, sep, body = raw.partition("\n")
+    if not sep or not re.fullmatch(r"Synthesis date: [0-9]{4}-[0-9]{2}-[0-9]{2}", title):
+        return raw
+    return "Synthesis date: " + head[0] + sep + body
+
+
 def run_provider(manifest_path, provider, out_path, session):
     """Fresh inference evidence only (port of S287/S315 run_checks.py). No approval writes."""
     import capability_registry as C, capability_health as H, llm_providers as L, llm_budget as B
@@ -310,6 +322,9 @@ def run_provider(manifest_path, provider, out_path, session):
                 normalization_ok = prepared is not None
                 delivered = prepared if normalization_ok else raw
                 row.update(raw_response=raw, format_normalized=normalization_ok and prepared != raw)
+            if case['task'] == 'alopecia-synthesis' and case['field'] == 'evaluations':
+                delivered = synthesis_heading(raw, case['user'])
+                row.update(raw_response=raw, format_normalized=delivered != raw)
             if case['task'] == 'alopecia-brief':
                 prepared = F.prepare_medical_brief(raw, case['user'])
                 delivered = prepared if prepared is not None else raw
