@@ -6,7 +6,7 @@ import unittest
 
 import alopecia_synthesis as synthesis
 import foundation_renewal as renewal
-import foundation_renewal_auto as auto
+import maintenance_review as auto
 
 
 class Maintenance(unittest.TestCase):
@@ -45,6 +45,16 @@ class Maintenance(unittest.TestCase):
         self.assertEqual(row["verdicts"], ["fail"])
         self.assertEqual(row["status"], "evidence_review_pending")
         self.assertEqual(self.stub["verdicts"], ["unsure"])
+
+    def test_private_followup_keeps_audits_intact(self):
+        audit = self.root / "auto-review-02.json"
+        audit.write_text(json.dumps({"details": [self.stub]}))
+        before = audit.read_bytes()
+        auto.save_followup_view(self.root, audit)
+        view = self.root / "followup-review.json"
+        self.assertEqual(view.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(json.loads(view.read_text())["details"][0]["verdicts"], ["fail"])
+        self.assertEqual(before, audit.read_bytes())
 
     def test_changed_record_or_cases_never_reuse_findings(self):
         for change in (dict(record_sha256="other"), dict(case_sha256=["second", "first"]),

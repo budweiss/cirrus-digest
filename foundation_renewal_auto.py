@@ -1118,70 +1118,12 @@ def install(host, target):
         raise RuntimeError("live admission did not match renewed record count")
 
 
-def audit_details(packet, details):
-    """Display only. Never feed prior votes into an approval decision."""
-    rows = copy.deepcopy(details)
-    for row in rows:
-        if row.get("status") != "evidence_review_pending":
-            continue
-        row["reviews"], row["verdicts"], row["issues"], row["rechecks"] = [], [], [], []
-        row["review_source"] = "no matching review"
-        if not row.get("record_sha256") or not row.get("case_sha256"):
-            continue
-        for path in reversed(sorted(packet.glob("auto-review-*.json"))):
-            try:
-                audit = json.loads(path.read_text())
-            except (OSError, ValueError):
-                break
-            if audit.get("evidence_only"):
-                continue
-            matches = [d for d in audit["details"] if d["record"] == row["record"]]
-            if len(matches) != 1:
-                break
-            orig = matches[0]
-            if (orig.get("record_sha256") != row["record_sha256"]
-                    or orig.get("case_sha256") != row["case_sha256"]
-                    or orig.get("status") != row["status"] or not orig.get("reviews")
-                    or any(v.get("reason") in ("reviewer control unavailable or failed", "operator evidence rerun")
-                           for v in orig["reviews"])):
-                break
-            for name in ("reviews", "verdicts", "issues", "rechecks", "format_cleared"):
-                if name in orig:
-                    row[name] = orig[name]
-            row["review_source"] = path.name
-            break
-    return rows
-
-
-def maintenance_lines(logs):
-    """Counts and versions only. Never forward reviewer text or raw ledger notes."""
-    logs = Path(logs)
-    lines = []
-    job = json.loads((logs / "jobs-status.json").read_text()).get("foundationrenewalauto", {})
-    match = re.fullmatch(r"reviewed=(\d+) renewed=(\d+) held=(\d+) evidence_pending=(\d+) packets=\d+(?: changed_since_packet=(\d+))?", job.get("note", ""))
-    if match:
-        reviewed, renewed, held, pending, changed = match.groups()
-        lines.append(f"• Last renewal run checked {reviewed}, renewed {renewed}, held {held}. "
-                     f"Pending strict reviews {pending}, changed records {changed or '0'}. Daily review at 10 AM ET.")
-    path = logs / "cloudflared-update.json"
-    if path.exists():
-        data = json.loads(path.read_text())
-        status = data.get("result")
-        version = data.get("running") or ""
-        if status in ("current", "upgraded") and data.get("channel") == "signed" and re.fullmatch(r"[0-9]+[.][0-9]+[.][0-9]+", version):
-            lines.append(f"• Cirrus tunnel {version} ({status}). Automatic signed updates enabled.")
-        elif status in ("rolled-back", "probe-failed", "skipped", "held", "ROLLBACK-FAILED", "error", "unreadable", "deferred", "refused-downgrade"):
-            lines.append(f"• Cirrus tunnel update needs review ({status}). Check the connector before retrying.")
-    return lines
-
-
 def run_once(reviewer=packet_review, apply=True):
     try:
         controls_ok = review_controls(reviewer)
     except Exception:
         controls_ok = False
-    evidence_only = getattr(reviewer, "evidence_only", False) is True
-    if not controls_ok or evidence_only:
+    if not controls_ok:
         # A broken reviewer cannot prevent independent evidence adjudication.
         reviewer = lambda *_: {"verdict": "unsure", "issue_type": "other",
                                "reason": "reviewer control unavailable or failed"}
@@ -1240,8 +1182,7 @@ def run_once(reviewer=packet_review, apply=True):
         summary["changed"] += sum(x["status"] == "changed_since_packet" and strict(x)
                                   for x in details)
         audit = packet / ("auto-review-" + datetime.now().strftime("%Y%m%d%H%M%S") + ".json")
-        audit.write_text(json.dumps({"host": host, "evidence_only": evidence_only,
-                                     "details": audit_details(packet, details) if evidence_only else details,
+        audit.write_text(json.dumps({"host": host, "details": details,
                                      "approved": len(records), "held": held}, indent=2))
         audit.chmod(0o600)
         if apply:

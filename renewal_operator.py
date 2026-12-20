@@ -187,10 +187,17 @@ def apply(packets, built, regs, log=None):
         tmp.chmod(0o600)
         os.replace(str(tmp), str(path))
     stub = lambda *_, **__: {"verdict": "unsure", "issue_type": "other", "reason": "operator evidence rerun"}
-    stub.evidence_only = True
     with (fra.EVROOT / "foundation-renewal-auto.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)   # the 10:00 review still running: try later
+        from maintenance_review import save_followup_view
+        previous = {p: set(p.glob("auto-review-*.json")) for p in packets.values() if p}
         result = fra.run_once(reviewer=stub, apply=True)
+        for packet, seen in previous.items():
+            for audit in sorted(set(packet.glob("auto-review-*.json")) - seen):
+                try:
+                    save_followup_view(packet, audit)
+                except (OSError, ValueError, KeyError, TypeError):
+                    print("Warning: local follow-up view unavailable. Preserve the original audit.")
     ok = result["held"] == 0 and result["pending"] == 0 and not result.get("changed")
     note = "reviewed=%d renewed=%d held=%d evidence_pending=%d packets=%d" % (
         result["reviewed"], result["renewed"], result["held"], result["pending"], result["packets"])
