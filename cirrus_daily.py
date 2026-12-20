@@ -1787,6 +1787,7 @@ Summarize the following article for a daily digest. Focus on:
 - Anything relevant to running local AI models (Ollama, LLMs, Mac Studio setup)
 - Any actionable recommendations or insights
 - Notable trends
+- For AI-relevant articles comparing cloud and local costs, add a short "Cloud vs. local cost" line before references. Use only reported figures and units. If workloads or cost bases differ, say so and avoid ranking them. Omit this line without cost evidence.
 
 Start each AI-relevant summary with exactly one applicability tag, based only on explicit evidence in the supplied article: [LOCAL] for tools or techniques usable on owned machines; [CLOUD] for hosted-only services or cloud-only infrastructure; [BOTH] when the source explicitly covers both local and hosted use; [UNSPECIFIED] when deployment or applicability is not established. Open-source alone does not establish local usability, and cloud-hosted does not mean enterprise-only. Do not infer deployment support from past knowledge. For low-AI-relevance content, use only the existing [LOW-AI-RELEVANCE] prefix instead of an applicability tag.
 

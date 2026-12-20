@@ -211,7 +211,11 @@ def _guess_files(ptype: str, detail: str):
         files.append("send_digest.py")
     if re.search(r'\btelegram|bot|/approve|command\b', b):
         files.append("cirrus_bot.py")
-    if re.search(r'\bmodel|qwen|ollama|pull\b', b):
+    # A comparison in digest prose does not change the model configuration.
+    digest_comparison = ("cirrus_daily.py" in files and "prompt" in b
+                         and re.search(r'\bcloud vs\.? local models?\b', b)
+                         and not re.search(r'\b(install|configure|switch|pull|qwen|ollama)\b', b))
+    if not digest_comparison and re.search(r'\bmodel|qwen|ollama|pull\b', b):
         files.append("config/sources.json")
     if re.search(r'install.*(package|library|dependency)|pip install|\bpypi\b', b):
         files.append("config/sources.json")
@@ -713,6 +717,10 @@ def _selftest():
         "CAPABILITY_REQUEST",
         "Install Python package `requests-html` to improve website content "
         "extraction from paywalled or problematic HTTP responses")
+    comparison = ("Update the prompt for AI digest generation to include a "
+                  "section on cost-effectiveness of cloud vs. local models")
+    assert _guess_files("CIRRUS_NOTE", comparison) == ["cirrus_daily.py"]
+    assert "config/sources.json" in _guess_files("CIRRUS_NOTE", comparison + " and configure Ollama")
     # unchanged: a proposal that already worked must keep working
     assert "config/sources.json" in _guess_files(
         "CIRRUS_NOTE",

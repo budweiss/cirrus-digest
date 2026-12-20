@@ -346,7 +346,22 @@ def dispatch(root):
     return True
 
 
+def selftest():
+    """Run the synthetic approval and spending checks without starting a worker."""
+    import unittest
+    from test_email_research_drafts import DraftTests
+    suite = unittest.TestSuite(DraftTests(name) for name in (
+        'test_no_approval_no_cloud_packet',
+        'test_changed_approval_expired_and_missing_requirements_rejected',
+        'test_daily_and_lifetime_reservation_cap',
+        'test_revoked_approval_prevents_worker',
+    ))
+    return unittest.TextTestRunner().run(suite).wasSuccessful()
+
+
 def main(argv=None):
+    if (sys.argv[1:] if argv is None else argv) == ['--selftest']:
+        return 0 if selftest() else 1
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('command',choices=['scan','work','tick','status','child'])
     ap.add_argument('--root',type=Path,default=Path(__file__).resolve().parent)
