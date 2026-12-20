@@ -111,11 +111,9 @@ def _build_mcp_tools():
                                   args.get("hours", 168))}]}
 
     @tool("check_thread_stalls",
-          "Check for client messages with no substantive reply (an ack does not "
-          "count) (read-only). Hits marked 'queued as build/research' are "
-          "expected; 'REPLY EXPECTED' is the one that matters. You cannot answer "
-          "a client — report it, or use request_guidance if it is unclear what "
-          "is blocking.", {"hours": int})
+          "Read-only reply ledger. Request local review once per unassigned ID. "
+          "Omit assigned reviews and queued jobs. Report unreadable checks. "
+          "No delivery conclusions or client contact.", {"hours": int})
     async def _check_thread_stalls(args):
         return {"content": [{"type": "text",
                               "text": tools.check_thread_stalls(args.get("hours", 48))}]}

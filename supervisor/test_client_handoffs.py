@@ -1,3 +1,5 @@
+import json
+import tempfile
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -22,6 +24,42 @@ class Handoffs(unittest.TestCase):
             result=tools.check_thread_stalls()
         self.assertNotIn('PRIVATE',result)
         self.assertIn('UNVERIFIED LEDGER GAP',result)
+
+    def test_review_only_covers_exact_occurrence_and_never_a_new_reply(self):
+        import tools
+        row = dict(_box="CUMULUS", requester="private", thread="private subject",
+                   kind="answer", received="2026-11-01 01:02:03", age_hours=60, expected_reply=True)
+        key = tools.gap_key(row)
+        with tempfile.TemporaryDirectory() as tmp, patch.object(tools,"_state_dir",return_value=Path(tmp)), \
+                patch.object(tools,"ledger_append"), patch.object(tools,"_both_boxes") as both:
+            index = Path(tmp)/"thread-reviews.json"
+            index.write_text(json.dumps({key:"cowork-review-open"}))
+            both.return_value = ([row,dict(row,expected_reply=False,kind="video")],[])
+            result = tools.check_thread_stalls()
+            self.assertIn("0 unassigned",result)
+            self.assertIn("1 queued",result)
+            self.assertIn("1 already assigned",result)
+            self.assertNotIn("private",result)
+            self.assertNotIn("UNVERIFIED LEDGER GAP",result)
+            for change in (dict(received="2026-11-01 01:02:04"),dict(received=None),
+                           dict(_box="CIRRUS"),dict(requester="other"),dict(kind="resend")):
+                both.return_value = ([dict(row,**change)],[])
+                self.assertIn("UNVERIFIED LEDGER GAP",tools.check_thread_stalls())
+            both.return_value = ([row],[])
+            index.write_text("{")
+            result = tools.check_thread_stalls()
+            self.assertIn("NOT A COMPLETE ANSWER",result)
+            self.assertIn("UNVERIFIED LEDGER GAP",result)
+
+    def test_missing_or_failed_fold_is_unknown(self):
+        import tools
+        for response in ({}, {"stalled_threads":[],"errors":{"stalled_threads":"private"}}):
+            with patch.object(tools,"_client_digest",return_value=response), \
+                    patch.object(tools,"_cirrus_digest",return_value={"stalled_threads":[]}), \
+                    patch.object(tools,"ledger_append"):
+                result = tools.check_thread_stalls()
+                self.assertIn("CUMULUS UNREADABLE",result)
+                self.assertNotIn("private",result)
 
     def test_healthy_quiet(self):
         self.assertTrue(ch.check(probes={'cirrus':self.health,'cumulus1':self.health})['ok'])

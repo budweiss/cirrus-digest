@@ -105,12 +105,27 @@ def write_private(path, data):
 
 
 def fetch_complete_body(mail, uid, size):
-    """Read-only BODY.PEEK retry, accepting bytes only when size matches exactly."""
+    """Gmail Sent can understate RFC822.SIZE. Require two identical full
+    literals for that UID in that case. Never accept a short or partial body.
+    """
+    previous = None
     for _ in range(2):
         status, data = mail.uid('fetch', uid, '(BODY.PEEK[])')
-        raw = b''.join(p[1] for p in data or [] if isinstance(p, tuple))
-        if status == 'OK' and raw and len(raw) == size:
+        parts = [p for p in data or [] if isinstance(p, tuple)]
+        if status != 'OK' or len(parts) != 1:
+            continue
+        header, raw = parts[0]
+        if not raw or len(raw) < size:
+            continue
+        if len(raw) > MAX_REVIEW_MESSAGE_BYTES:
+            raise CollectionError('message_size_limit')
+        if len(raw) == size:
             return raw
+        if (size > 0 and re.search(rb'\bUID +' + re.escape(uid) + rb'\b', header)
+                and re.search(rb'\bBODY\[\] +\{' + str(len(raw)).encode() + rb'\}$', header)):
+            if previous == raw:
+                return raw
+            previous = raw
     raise CollectionError('incomplete_message_fetch')
 
 
@@ -152,6 +167,9 @@ def collect(mail, addresses, mailbox, since, directory, client):
                 if total_bytes > MAX_REVIEW_TOTAL_BYTES:
                     raise CollectionError('total_size_limit')
                 raw = fetch_complete_body(mail, uid, size)
+                total_bytes += len(raw) - size
+                if total_bytes > MAX_REVIEW_TOTAL_BYTES:
+                    raise CollectionError('total_size_limit')
                 msg = email.message_from_bytes(raw, policy=policy.default)
                 sender = parseaddr(str(msg.get('From', '')))[1].lower()
                 dests = {a.lower() for _, a in getaddresses(

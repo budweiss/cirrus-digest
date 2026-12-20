@@ -66,7 +66,7 @@ def main() -> int:
          lambda: len(client_promises.list_promises(state="confirmed")))
 
     fold("duplicate_answers", lambda: client_watch.duplicate_answers(hours=hours))
-    fold("stalled_threads", lambda: client_watch.stalled_threads())
+    fold("stalled_threads", lambda: client_watch.stalled_threads(hours=hours))
     fold("high_value_overwrites",
          lambda: client_watch.high_value_overwrites(hours=hours))
     fold("intake_health", client_watch.intake_health)

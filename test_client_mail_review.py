@@ -119,6 +119,23 @@ class ReviewTests(unittest.TestCase):
         with patch.object(review, 'MAX_REVIEW_MESSAGE_BYTES', 100):
             self.assertIn('message_size_limit_or_empty', review.inspect_message(raw)['issues'])
 
+    def test_larger_sent_literal_requires_repeat_identity_and_actual_limits(self):
+        mail = MagicMock()
+        def reply(header=b'1 (UID 17 BODY[] {5}', raw=b'abcde'):
+            return 'OK', [(header, raw), b')']
+        mail.uid.side_effect = [reply(), reply()]
+        self.assertEqual(review.fetch_complete_body(mail, b'17', 4), b'abcde')
+        for bad in (reply(raw=b'other'), reply(b'1 (UID 170 BODY[] {5}'),
+                    reply(b'1 (UID 17 BODY[]<0> {5}'), reply(b'1 (UID 17 BODY[] {6}')):
+            mail.uid.side_effect = [reply(), bad]
+            with self.assertRaises(review.CollectionError):
+                review.fetch_complete_body(mail, b'17', 4)
+        mail.select.return_value = ('OK', [])
+        mail.uid.side_effect = [('OK',[b'17']), ('OK',[b'1 (RFC822.SIZE 4)']), reply(), reply()]
+        with tempfile.TemporaryDirectory() as tmp, patch.object(review, 'MAX_REVIEW_TOTAL_BYTES', 4):
+            packet = review.collect(mail,['client@example.test'],'owner@example.test','01-Jan-2026',Path(tmp),'fixture')
+            self.assertEqual(packet['errors'], ['total_size_limit'])
+
     def test_partial_fetch_cannot_report_complete(self):
         mail=MagicMock();mail.select.return_value=('OK',[])
         mail.uid.side_effect=[('OK',[b'1']),('OK',[b'1 (RFC822.SIZE 999)']),

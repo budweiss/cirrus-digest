@@ -12,6 +12,7 @@ Design rules (CUMULUS.md sec 8a, sec 4):
     can't reach an unlisted unit, since sudo would still refuse it).
   - Every call — success or failure — is ledgered.
 """
+import hashlib
 import json
 import time
 import opus_approval
@@ -258,10 +259,13 @@ def _both_boxes(hours: int, key: str):
     rows, notes = [], []
     for box, fn in (("CUMULUS", _client_digest), ("CIRRUS", _cirrus_digest)):
         try:
-            for r in (fn(hours).get(key) or []):
+            digest = fn(hours)
+            if key in (digest.get("errors") or {}) or not isinstance(digest.get(key), list):
+                raise ValueError("missing or incomplete check")
+            for r in digest[key]:
                 rows.append({**r, "_box": box})
         except Exception as e:
-            notes.append(f"{box} UNREADABLE ({type(e).__name__}: {e})")
+            notes.append(f"{box} UNREADABLE ({type(e).__name__})")
     return rows, notes
 
 
@@ -320,39 +324,41 @@ def check_duplicate_client_answers(hours: int = 168) -> str:
     return out
 
 
+def gap_key(row):
+    """Only an exact intake occurrence can be assigned to an existing review."""
+    identity = [row.get(k) for k in ("_box", "requester", "thread", "received", "kind")]
+    if not all(isinstance(v, str) and v.strip() for v in identity):
+        return None
+    return hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+
+
 def check_thread_stalls(hours: int = 48) -> str:
-    """Find ledger gaps needing full-mail review. Read-only; no debt conclusion.
-
-    An ack does not count, which is the whole point: Bill's go-ahead was
-    acknowledged within seconds and the work it authorised was never done.
-
-    Some hits are expected and are marked so — a build or research request is
-    SUPPOSED to become queued work rather than an instant reply. A hit where a
-    reply was expected is the one that matters.
-    """
+    """Separate new review needs from queued work and assigned historical gaps."""
     stalls, notes = _both_boxes(hours, "stalled_threads")
-    if not stalls:
-        out = (f"No ledger reply gaps older than {hours}h on either box. "
-               "Full messages and attachments have not been reviewed; fulfillment is unverified.")
-    else:
-        waiting = [x for x in stalls if x["expected_reply"]]
-        lines = [f"{len(stalls)} client thread(s) needing full-mail review "
-                 f"({len(waiting)} where a reply was expected):"]
-        for x in stalls:
-            import hashlib
-            thread_id = hashlib.sha256(str(x.get("thread", "")).encode()).hexdigest()[:12]
-            flag = "UNVERIFIED LEDGER GAP" if x["expected_reply"] else f"queued as {x['kind']}"
-            lines.append(
-                f"  • [{x.get('_box')}] {x['requester']} — "
-                f"thread {thread_id} "
-                f"[{x['age_hours']}h, {flag}]")
-        lines.append("Ledger gaps do not establish work owed. Before any missing-delivery "
-                     "claim, review complete incoming and Sent Mail on both hosts, all "
-                     "subjects and attachments using client_mail_review.py. Unsupported "
-                     "or partial evidence means unknown. No automatic resend. "
-                     "You cannot answer a client; request guidance if needed.")
-        out = "\n".join(lines)
-    out = _verdict(out, stalls, notes, out)
+    try:
+        reviews = json.loads((_state_dir() / "thread-reviews.json").read_text())
+        if not isinstance(reviews, dict):
+            raise ValueError()
+    except FileNotFoundError:
+        reviews = {}
+    except (ValueError, OSError):
+        reviews = {}
+        notes.append("Review index unreadable")
+    waiting = [x for x in stalls if x.get("expected_reply") is not False]
+    fresh = [x for x in waiting if reviews.get(gap_key(x)) != "cowork-review-open"]
+    lines = [f"{len(fresh)} unassigned reply checks. "
+             f"{len(stalls)-len(waiting)} queued jobs. "
+             f"{len(waiting)-len(fresh)} already assigned to Cowork for local review."]
+    for row in fresh:
+        key = gap_key(row)
+        lines.append(f"UNVERIFIED LEDGER GAP [{row.get('_box')}] "
+                     f"review {(key or 'unknown')[:16]} age {row['age_hours']}h")
+    if fresh:
+        lines.append("Request one local mail review per new ID. No client contact.")
+    lines.append("Queued jobs and assigned reviews are informational. Omit them from "
+                 "alerts and guidance. Delivery remains unknown. Report independent "
+                 "blocked requests and unreadable checks separately.")
+    out = _verdict("", [], notes, "\n".join(lines))
 
     ledger_append({"event": "check", "tool": "check_thread_stalls",
                    "tier_name": "read-only", "detail": f"{hours}h",
@@ -421,7 +427,7 @@ def check_intake_health(stale_minutes: int = 40) -> str:
                 continue
             rows.append({**h, "_box": box})
         except Exception as e:
-            notes.append(f"{box} UNREADABLE ({type(e).__name__}: {e})")
+            notes.append(f"{box} UNREADABLE ({type(e).__name__})")
 
     bad = [r for r in rows if r.get("stale") or r.get("recent_failures")
            or (r.get('handoffs') or {}).get('attention') or r.get('open_request_tickets')]

@@ -143,13 +143,11 @@ back failed, that is the finding, and it is more important than the restart.
     different answer-path faults all look like this to a client. A hit means a
     client received something useless from us — worth an `alert_buddy` (§6)
     even when nothing is technically down.
-  - **`check_thread_stalls`** — did a client write and get nothing substantive
-    back? An **ack does not count**, and that distinction is the entire value
-    of this check: Bill's go-ahead was acknowledged in seconds and the work it
-    authorised never happened. Hits marked *"queued as build/research"* are
-    normal — those requests are meant to become queued work, not instant
-    replies. A hit marked **REPLY EXPECTED** is the one to raise. If you cannot
-    tell why it stalled, `request_guidance` is the right call.
+  - **`check_thread_stalls`** compares intake and reply records. An acknowledgment
+    does not establish delivery. Request one local review per unassigned ID.
+    Cowork checks both mailboxes privately. Never infer debt or resend. Omit
+    queued jobs and already assigned reviews from summaries, alerts and guidance.
+    Still raise independent blocked handoffs, overdue promises or unreadable checks.
   - **`check_high_value_field_overwrites`** — was a researched fact (board
     contact, email, phone, management company) on a **warm-or-better** lead
     replaced with a different value? A bulk job once overwrote a warm lead's
