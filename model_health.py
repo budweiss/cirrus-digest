@@ -1056,7 +1056,8 @@ def _running_cloudflared():
 
 
 def _installed_cloudflared():
-    for exe in ("/opt/homebrew/bin/cloudflared", "/usr/bin/cloudflared",
+    for exe in (str(Path.home() / ".local/share/cowork-cloudflared/cloudflared"),
+                "/opt/homebrew/bin/cloudflared", "/usr/bin/cloudflared",
                 "/usr/local/bin/cloudflared"):
         try:
             r = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=20)

@@ -7,6 +7,10 @@
 # Managed by launchd as com.cirrus.tunnel — do not run manually.
 
 CLOUDFLARED="/opt/homebrew/bin/cloudflared"
+SIGNED="$HOME/.local/share/cowork-cloudflared/cloudflared"
+if [ -x "$SIGNED" ]; then
+    CLOUDFLARED="$SIGNED"
+fi
 CREDS="$HOME/projects/cirrus-digest/config/credentials.json"
 CONFIG="$HOME/.cloudflared/config.yml"
 
@@ -39,18 +43,7 @@ unset TOKEN
 
 echo "[$(date)] Starting permanent Cloudflare tunnel → https://cirrus.cirrustask.com → http://localhost:5001"
 
-# Notify via Telegram that tunnel is starting
-# S73: the BOT TOKEN was in the URL, and a URL is argv — so every tunnel start
-# briefly published the Telegram bot token to `ps` too. Same class of leak as
-# the tunnel token above, found while fixing it. `curl --config -` reads the
-# url from STDIN, which argv never sees.
-BOT_TOKEN=$(python3 -c "import json; print(json.load(open('$CREDS'))['telegram_bot_token'])")
-CHAT_ID=$(python3 -c "import json; print(json.load(open('$CREDS'))['telegram_user_id'])")
-printf 'url = "https://api.telegram.org/bot%s/sendMessage"\ndata = "chat_id=%s&text=%s"\nsilent\n' \
-    "$BOT_TOKEN" "$CHAT_ID" \
-    "🌐 CIRRUS tunnel started.%0AURL: https://cirrus.cirrustask.com" \
-    | curl --config - > /dev/null 2>&1
-unset BOT_TOKEN
-
+# The updater checks readiness and the external origin. A process start
+# alone is not evidence of recovery. The independent deadman reports outages.
 # Run the named tunnel with local ingress config
 exec "$CLOUDFLARED" --config "$CONFIG" tunnel run --token-file "$TOKENFILE"

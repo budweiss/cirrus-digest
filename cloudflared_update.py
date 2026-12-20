@@ -26,6 +26,9 @@ on 12-18 the rollback could not reconnect and the tunnel was down for 4.5 hours.
 So while Little Snitch is installed and the binary has no Developer ID, a run
 reports `held` and changes nothing; update it in a supervised session (--force).
 
+S799: --adopt-signed --force supervises the first signed Mac install. Once
+present it supersedes brew. A failed parallel probe leaves the service alone.
+
 Usage: cloudflared_update.py [--check | --force | --selftest]
   --check     say what a run would do; changes nothing
   --force     reinstall + restart + verify even when current (proves the path)
@@ -303,6 +306,12 @@ def main(argv):
     if "--selftest" in argv:
         return selftest()
     box = BOXES.get(sys.platform)
+    signed = False
+    if sys.platform == "darwin":
+        import cloudflared_signed as mac
+        signed = mac.LIVE.is_file() or "--adopt-signed" in argv
+        if mac.LIVE.is_file():
+            box = dict(box, binary=str(mac.LIVE))
     if not box or not os.path.exists(box["binary"]):
         print(f"cloudflared_update: no connector binary on this box "
               f"({box and box['binary']}) -- nothing to do")
@@ -322,7 +331,12 @@ def main(argv):
             state = {}
         check = "--check" in argv
         try:
-            code, rec = run(Live(box, work), state, check=check, force="--force" in argv)
+            if signed:
+                code, rec = mac.update(Live(box, work), state, _get, RELEASES, verify, vt,
+                                       check=check, force="--force" in argv)
+                rec["at"] = datetime.now().isoformat(timespec="seconds")
+            else:
+                code, rec = run(Live(box, work), state, check=check, force="--force" in argv)
         except Exception as e:  # noqa: BLE001 -- a target/network error changed nothing
             code, rec = 1, {"at": datetime.now().isoformat(timespec="seconds"),
                             "box": box["name"], "result": "error",
