@@ -125,6 +125,23 @@ def _class_temp_attrs(tree) -> set:
     return attrs
 
 
+def _patches(call) -> list:
+    """(target, name, value) for each attribute a patch call replaces.
+
+    Covers patch.object(mod, 'NAME', value) and, since S807,
+    patch.multiple(mod, NAME=value, ...)."""
+    if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
+            and getattr(call.func.value, "id", "") == "patch"):
+        return []
+    if (call.func.attr == "object" and len(call.args) >= 3
+            and isinstance(call.args[1], ast.Constant)
+            and isinstance(call.args[1].value, str)):
+        return [(call.args[0], call.args[1].value, call.args[2])]
+    if call.func.attr == "multiple" and call.args:
+        return [(call.args[0], k.arg, k.value) for k in call.keywords if k.arg]
+    return []
+
+
 def _patched_safe_attrs(fn, safe_names, safe_attrs) -> set:
     """S246: `patch.object(mod, 'NAME', <temp-derived>)` makes mod.NAME safe.
 
@@ -135,15 +152,12 @@ def _patched_safe_attrs(fn, safe_names, safe_attrs) -> set:
     temp-derived -- patching to a literal live path still counts as a hit."""
     out = set()
     for node in ast.walk(fn):
-        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-                and node.func.attr == "object" and getattr(node.func.value, "id", "") == "patch"
-                and len(node.args) >= 3 and isinstance(node.args[1], ast.Constant)):
-            continue
-        src = ast.dump(node.args[2])
-        if (any(m in src for m in TEMP_MARKERS)
-                or any(f"id='{n}'" in src for n in safe_names)
-                or any(f"attr='{a}'" in src for a in safe_attrs)):
-            out.add(str(node.args[1].value))
+        for _, name, value in _patches(node):
+            src = ast.dump(value)
+            if (any(m in src for m in TEMP_MARKERS)
+                    or any(f"id='{n}'" in src for n in safe_names)
+                    or any(f"attr='{a}'" in src for a in safe_attrs)):
+                out.add(name)
     return out
 
 
@@ -168,19 +182,11 @@ def _setup_patched_targets(cls) -> set:
                     and call.func.attr == "start"):
                 continue
             patch_call = assigned.get(ast.unparse(call.func.value), call.func.value)
-            if not _patched_safe_attrs(patch_call, safe, attrs):
-                continue
-            if not (isinstance(patch_call, ast.Call)
-                    and isinstance(patch_call.func, ast.Attribute)
-                    and patch_call.func.attr == "object"
-                    and getattr(patch_call.func.value, "id", "") == "patch"
-                    and len(patch_call.args) >= 3
-                    and isinstance(patch_call.args[1], ast.Constant)
-                    and isinstance(patch_call.args[1].value, str)):
-                continue
-            out.add(ast.dump(ast.Attribute(value=patch_call.args[0],
-                                           attr=patch_call.args[1].value,
-                                           ctx=ast.Load())))
+            temp_names = _patched_safe_attrs(patch_call, safe, attrs)
+            for target, name, _ in _patches(patch_call):
+                if name in temp_names:
+                    out.add(ast.dump(ast.Attribute(value=target, attr=name,
+                                                   ctx=ast.Load())))
     return out
 
 
@@ -310,6 +316,16 @@ def selftest() -> bool:
         "mod.CACHE.write_text", "other.CACHE.write_text"))) == 2)
     ck("setUp patch does not leak to another class", len(hits_for(setup_unit +
         "class U:\n    def test_a(self):\n        mod.CACHE.write_text('x')\n")) == 1)
+    multi = setup_unit.replace(
+        "patch.object(mod, 'CACHE', Path(self.tmp.name))",
+        "patch.multiple(mod, CACHE=Path(self.tmp.name), OTHER=Path('/etc/live'))")
+    ck("started setUp patch.multiple to temp is safe (S807)", not hits_for(multi))
+    ck("...but a name it sends to a live path still hits", len(hits_for(
+        multi.replace("mod.CACHE.write_text", "mod.OTHER.write_text"))) == 2)
+    ck("...and an unstarted patch.multiple still hits", len(hits_for(
+        multi.replace("        p.start()\n", ""))) == 2)
+    ck("...and the same name on another module still hits", len(hits_for(
+        multi.replace("mod.CACHE.write_text", "other.CACHE.write_text"))) == 2)
     print("\n%s" % ("PASS" if ok else "FAIL"))
     return ok
 
