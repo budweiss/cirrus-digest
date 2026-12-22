@@ -104,6 +104,15 @@ class MediaAdmissionTests(unittest.TestCase):
   with self.assertRaises(TimeoutError):self.run_media(uncertain)
   self.assertEqual(len(calls),2)
   self.assertEqual(Queue(self.state/'queue.db',policy()).status()['jobs'][0]['state'],'unknown')
+ def test_long_quote_from_a_page_with_extra_spaces_passes_the_recheck(self):
+  words=('measured '*77).split();text='Intro. '+'  '.join(words)+' The end of the article.'
+  payload=dict(self.payload,text=text);quote=' '.join(words)
+  self.assertLessEqual(len(quote),700);self.assertGreater(len('  '.join(words)),700)
+  answer=json.dumps({'claims':[{'claim':'c','why_it_applies':'w','how_to_test':'h','quote':quote}]})
+  def analyze(*args,**kwargs):return m.analyze(*args,**kwargs,caller=lambda *a:answer,counter=len)
+  self.assertEqual(self.run_media(analyze,payload=payload)[0]['quote'],'  '.join(words))
+  self.assertEqual(Queue(self.state/'queue.db',policy()).status()['jobs'][0]['state'],'succeeded')
+  with self.assertRaises(ValueError):m.source_quote('measured '*78,'measured '*90)       # the real limit stands
  def test_F05_unsupported_quote_refused(self):
   self.run_media();p=next((self.root/'media').rglob('result.json'));p.write_text(json.dumps({'result':[{'quote':'This unsupported quotation is entirely invented and must fail.'}]}))
   with self.assertRaises(ValueError):self.run_media()

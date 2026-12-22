@@ -218,7 +218,9 @@ def atomic_json(path, data):
 
 def source_quote(quote, source):
     """Allow presentation differences only; return the ORIGINAL source span."""
-    if not isinstance(quote, str) or not 30 <= len(quote) <= 700:
+    # S809: count single spaces. The span returned keeps the page's own spacing, so a 697-character
+    # quote came back as 702 and failed this same limit when the finished result was re-checked.
+    if not isinstance(quote, str) or not 30 <= len(' '.join(quote.split())) <= 700:
         raise ValueError('invalid_source_quote')
     pattern = r'\s+'.join(re.escape(word) for word in quote.split())
     match = re.search(pattern, source, re.I)
@@ -800,7 +802,7 @@ def selftest():
     # --- youtube_instructions: lane-specific text branches ---
     hw = youtube_instructions('hardware')
     news = youtube_instructions('news')
-    assert 'hardware tests relevant to this stack' in hw
+    assert 'Compare exact model IDs' in hw and 'Compare exact model IDs' not in news
     assert 'news that changes a concrete action' in news
     assert 'GPT-OSS120B' in hw and 'GPT-OSS120B' in news
 
@@ -824,6 +826,7 @@ def selftest():
         time.sleep = lambda s: sleeps.append(s)
         sys.modules['llm_budget'] = types.ModuleType('llm_budget')
         sys.modules['llm_budget'].record_call = lambda *a, **k: recorded.append((a, k))
+        sys.modules['llm_budget'].response_metrics = lambda *a, **k: {}
 
         # Transient truncation under load: the first two attempts are empty
         # spans (finish=length, the observed MOTM failure), the third is clean.
