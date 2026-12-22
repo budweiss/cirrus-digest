@@ -45,6 +45,7 @@ class MonitoringEdges(unittest.TestCase):
             with patch.object(renewal,'CREDS',creds),patch.object(renewal,'REGISTRY',registry), \
                  patch.object(renewal,'STATE',root/'state'),patch.object(renewal,'providers_here',return_value=[]), \
                  patch.object(renewal,'served_models',return_value={}),patch.object(renewal,'log'), \
+                 patch.object(renewal,'packet_covers',return_value=True), \
                  patch.object(renewal.time,'time',return_value=100), \
                  patch('answer_workflow_eval.renewal_check',return_value=(True,'answer ok')):  # T171: never the live check
                 cases=[('none',None,0,0,[],None,True),('wait',200,0,0,[],None,True),
@@ -60,5 +61,30 @@ class MonitoringEdges(unittest.TestCase):
                          patch.object(renewal,'run_all',return_value=(root,count,bad,missing,0)) as run:
                         self.assertEqual(renewal.main()[0],expected)
                         if action in ('none','wait'):notify.assert_not_called();run.assert_not_called()
+                        # S809: the daily run tests only approvals due within DUE_H
+                        if action=='run':self.assertEqual(run.call_args[0][4],100+renewal.DUE_H*3600)
+                with patch.object(renewal,'decide',return_value='remind'),patch.object(renewal,'earliest_expiry',return_value=200), \
+                     patch.object(renewal,'packet_covers',return_value=False),patch.object(renewal,'notify',return_value='sent'), \
+                     patch.object(renewal,'run_all',return_value=(root,3,0,[],0)) as run:
+                    renewal.main()
+                    run.assert_called_once()  # a due approval changed since the packet
+                with patch.object(renewal,'earliest_expiry',return_value=10**9),patch.object(renewal,'notify',return_value='sent'), \
+                     patch.object(renewal,'run_all',return_value=(root,3,0,[],0)) as run:
+                    renewal.main(force=True)
+                    self.assertIsNone(run.call_args[0][4])  # --force: every approval, due or not
+
+    def test_day_with_only_the_hoa_approval_due_is_not_an_empty_run(self):
+        import approval_grace
+        import foundation_renewal as renewal
+        # Codex S809: a failed HOA check on such a day must not read as "0 gate failures"
+        for rows,expected in (([{'passed':True},{'passed':True}],(2,0)),([{'passed':True},{'passed':False}],(2,1)),([],(0,0))):
+            with self.subTest(rows=len(rows)),tempfile.TemporaryDirectory() as td, \
+                 patch.object(renewal,'EVROOT',Path(td)),patch.object(renewal,'REGISTRY',Path(td)/'registry.json'), \
+                 patch.object(renewal,'on_cumulus',return_value=True),patch.object(renewal,'log'), \
+                 patch.object(renewal,'evidence_index',return_value=({},{})),patch.object(renewal,'hoa_check',return_value=rows) as hoa, \
+                 patch.object(approval_grace,'replace_source') as grace:
+                self.assertEqual(renewal.run_all({},['vllm'],{},{},200)[1:4],expected+([],))
+                self.assertEqual(hoa.call_args[0][2],200)
+                self.assertEqual(grace.call_args[0],('cumulus',{}))
 
 if __name__=='__main__':unittest.main()

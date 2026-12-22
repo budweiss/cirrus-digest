@@ -1,6 +1,21 @@
 import sys, types
 
 def test_provider_exception_does_not_abort_health_run():
+    # Works on its own copy of model_health and puts every module back: the stubs
+    # below used to stay in sys.modules for later tests in the same run (S809;
+    # the same leak as S699).
+    names = ("model_health", "knowledge_freshness", "job_status")
+    saved = {n: sys.modules.pop(n, None) for n in names}
+    try:
+        _run_with_stubs()
+    finally:
+        for n in names:
+            sys.modules.pop(n, None)
+            if saved[n] is not None:
+                sys.modules[n] = saved[n]
+
+
+def _run_with_stubs():
     import model_health
 
     # ---- stub every external dependency main() touches, synthetically ----

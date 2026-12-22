@@ -13,17 +13,18 @@ Daily on each box (CUMULUS 04:40 systemd timer, CIRRUS 04:50 LaunchDaemon):
     for -- enabled route, approved record, and for a local slot only the model
     it serves now. Cloud records are tested only on CUMULUS: they are identical
     on both boxes (S315 verified 47/47) and CUMULUS cannot ssh to CIRRUS;
-  * more than 72 h away: records "next renewal due ..." and exits;
-  * within 72 h: runs the tests into ~/model-evaluation/renewal-<stamp>/, writes
-    PACKET.txt and decisions.json (every record approved=null), and Telegrams
-    Buddy the deadline;
+  * nothing due (DUE_H below): records "next renewal due ..." and exits;
+  * otherwise: tests the due approvals only (S809) into
+    ~/model-evaluation/renewal-<stamp>/, writes PACKET.txt and decisions.json
+    (every record approved=null), and Telegrams Buddy the deadline;
   * a packet under 12 h old for the same expiry: one reminder, no re-run (it
     must still be under 20 h at the next 10:00 review; the installer accepts
-    evidence under 24 h old);
+    evidence under 24 h old), unless a due approval changed since, as after a
+    contract repin: then it re-runs;
   * past expiry: says so in the alert and marks the job unhealthy.
 
   python3 foundation_renewal.py                    # the daily check
-  python3 foundation_renewal.py --force            # run the tests now
+  python3 foundation_renewal.py --force            # test every approval now, due or not
   python3 foundation_renewal.py --plan             # what a run would do; no model calls
   python3 foundation_renewal.py install HOST check|apply DIR [DIR ...]
   python3 foundation_renewal.py verify  HOST DIR [DIR ...]
@@ -59,6 +60,12 @@ STALE_H = 20         # re-run a packet older than this (installer accepts < 24 h
 # "reminded" at 04:40 (17 h) and then refused at 10:00 (23 h). Under 12 h,
 # every packet built before 16:40 is rebuilt and one built after 14:00 is fresh.
 REUSE_H = 12
+# S809 (Buddy, 12-22: "Test only due ones"): every run re-tested all 46 approvals,
+# about $6.60 a day, though the review skips any that is not due. A review counts
+# an approval as due WINDOW_H before expiry, at any time while the packet is under
+# STALE_H old, so the run must cover both. A plain 72 h would drop one of the three
+# tries: an approval tested at 04:40:20 expires 72 h and 20 s after a 04:40 run.
+DUE_H = WINDOW_H + STALE_H
 VALIDITY_S = 7 * 86400
 LOCAL = ("ollama", "vllm")
 CLOUD = ("anthropic", "kimi")
@@ -104,6 +111,21 @@ def live_records(projects, providers, served):
                 yield key, field, i, e
 
 
+def packet_covers(out_dir, projects, providers, served, now):
+    """Does this packet hold every due approval exactly as it is now? (S809)
+
+    A repin or a corrected date after the packet was built makes it useless for
+    that record. DUE_H - REUSE_H: a record the packet rightly left out cannot be
+    this close while the packet is young enough to reuse.
+    """
+    d = Path(out_dir or "/nonexistent")
+    held = {r.get("old_record_sha256") for f in [*d.glob("manifest-*.json"), d / "hoa-retention.json"]
+            for r in load(f, []) or []}
+    return all(sha(json.dumps(e, sort_keys=True).encode()) in held
+               for *_, e in live_records(projects, providers, served)
+               if e.get("expires_at", 0) <= now + (DUE_H - REUSE_H) * 3600)
+
+
 def earliest_expiry(projects, providers, served):
     ex = [e.get("expires_at", 0) for *_, e in live_records(projects, providers, served)]
     return min(ex) if ex else None
@@ -122,7 +144,7 @@ def decide(now, earliest, state):
     """wait / remind / run / none. Pure, so the selftest can pin it."""
     if earliest is None:
         return "none"
-    if earliest - now > WINDOW_H * 3600:
+    if earliest - now > DUE_H * 3600:
         return "wait"
     last = state.get("last_run_at")
     if last and now - last < REUSE_H * 3600 and state.get("last_run_for") == earliest:
@@ -193,11 +215,14 @@ def _body(r):
     return body
 
 
-def build_manifest(projects, providers, served, index, bodies):
+def build_manifest(projects, providers, served, index, bodies, due_before=None):
+    """The fixtures to run. due_before (epoch) leaves out approvals that expire later."""
     out, missing = [], []
     for task, field, i, e in live_records(projects, providers, served):
         if not task.startswith("foundation:"):
             continue                          # hoa_screening: its own deterministic check
+        if due_before is not None and e.get("expires_at", 0) > due_before:
+            continue
         group = []
         for name, h in (e.get("evidence_files") or {}).items():
             p = index.get(h)
@@ -342,14 +367,15 @@ def run_provider(manifest_path, provider, out_path, session):
     log("%s: %d attempts, cost $%.2f" % (provider, len(rows), B.session_spent(session, ledger) or 0))
 
 
-def hoa_check(out_dir, served):
+def hoa_check(out_dir, served, due_before=None):
     """Bill's HOA screening, deterministic (port of S315 hoa_retention.py)."""
     import llm_providers as L
     from hoa_leads import hoa_monitor as M
     from capability_health import observe
     reg = json.loads(REGISTRY.read_text())["projects"]
     recs = [(i, e) for i, e in enumerate(reg.get("hoa_screening", {}).get("evaluations", []))
-            if e.get("approved") is True and e.get("id") == "vllm" and e.get("model") == served.get("vllm")]
+            if e.get("approved") is True and e.get("id") == "vllm" and e.get("model") == served.get("vllm")
+            and (due_before is None or e.get("expires_at", 0) <= due_before)]
     fixtures = next(EVROOT.rglob("s279-hoa-qualification.json"), None)
     if not recs or not fixtures:
         return []
@@ -483,15 +509,16 @@ def write_packet(out_dir, host, projects, index):
     return len(latest), len(bad)
 
 
-def run_all(creds, providers, served, projects):
+def run_all(creds, providers, served, projects, due_before=None):
     stamp = datetime.now().strftime("%Y%m%d-%H%M")
     out_dir = EVROOT / ("renewal-%s-%s" % (stamp, "cumulus" if on_cumulus() else "cirrus"))
     out_dir.mkdir(parents=True, exist_ok=True)
     index, bodies = evidence_index()
-    manifest, missing = build_manifest(projects, providers, served, index, bodies)
+    manifest, missing = build_manifest(projects, providers, served, index, bodies, due_before)
     mpath = out_dir / ("manifest-%s.json" % ("cumulus" if on_cumulus() else "cirrus"))
     mpath.write_text(json.dumps(manifest, indent=2) + "\n")
-    log("manifest: %d cases, %d missing evidence" % (len(manifest), len(missing)))
+    log("manifest: %d cases, %d missing evidence%s" % (
+        len(manifest), len(missing), "" if due_before is None else "; due approvals only"))
     procs = []
     for p in sorted({x["provider"] for x in manifest}):
         procs.append(subprocess.Popen([PY, str(Path(__file__)), "_run", str(mpath), p,
@@ -499,15 +526,15 @@ def run_all(creds, providers, served, projects):
                                       cwd=str(HERE)))
     for pr in procs:
         pr.wait()
-    if on_cumulus():
-        hoa_check(out_dir, served)
+    hoa = hoa_check(out_dir, served, due_before) if on_cumulus() else []
     host = "cumulus" if on_cumulus() else "cirrus"
     fixtures, bad = write_packet(out_dir, host, projects, index)
     import approval_grace
     grace = grace_entries(out_dir, manifest)
     approval_grace.replace_source(host, grace, path=REGISTRY.with_name("approval-grace.json"))
     log("grace: %d record(s) passed every mechanical gate" % len(grace))
-    return out_dir, fixtures, bad, missing, len(grace)
+    # Bill's HOA screening approval may be the only one due, so its checks count too.
+    return out_dir, fixtures + len(hoa), bad + sum(not r["passed"] for r in hoa), missing, len(grace)
 
 
 def plan():
@@ -517,16 +544,18 @@ def plan():
     projects = json.loads(REGISTRY.read_text())["projects"]
     served = served_models(creds, providers, projects)
     index, bodies = evidence_index()
-    manifest, missing = build_manifest(projects, providers, served, index, bodies)
+    now = time.time()
+    manifest, missing = build_manifest(projects, providers, served, index, bodies, now + DUE_H * 3600)
     earliest = earliest_expiry(projects, providers, served)
     by = {}
     for x in manifest:
         by[x["provider"]] = by.get(x["provider"], 0) + 1
     print(json.dumps({"host": "cumulus" if on_cumulus() else "cirrus", "served": served,
                       "records": len({(x["route"], x["field"], x["index"]) for x in manifest}),
+                      "live_records": len(list(live_records(projects, providers, served))),
                       "cases": by, "missing_evidence": missing,
                       "earliest_expiry": datetime.fromtimestamp(earliest).isoformat(timespec="minutes") if earliest else None,
-                      "decision_now": decide(time.time(), earliest, load(STATE, {}) or {})}, indent=1))
+                      "decision_now": decide(now, earliest, load(STATE, {}) or {})}, indent=1))
 
 
 def notify(text):
@@ -555,6 +584,8 @@ def main(force=False):
     state = load(STATE, {}) or {}
     now = time.time()
     action = "run" if force else decide(now, earliest, state)
+    if action == "remind" and not packet_covers(state.get("last_dir"), projects, providers, served, now):
+        action = "run"
     host = "CUMULUS" if on_cumulus() else "CIRRUS"
     # decide() keeps using every record, so advisory ones still get fresh evidence.
     strict = strict_expiry(projects, providers, served) or earliest
@@ -574,7 +605,8 @@ def main(force=False):
         ok = hours > 0 and delivery == "sent"
         note = ("EXPIRED; " if hours <= 0 else "") + "reminded: " + str(delivery)
     else:
-        out_dir, fixtures, bad, missing, graced = run_all(creds, providers, served, projects)
+        out_dir, fixtures, bad, missing, graced = run_all(
+            creds, providers, served, projects, None if force else now + DUE_H * 3600)
         state.update(last_run_at=now, last_run_for=earliest, last_dir=str(out_dir))
         STATE.parent.mkdir(parents=True, exist_ok=True)
         STATE.write_text(json.dumps(state, indent=2))
@@ -817,8 +849,41 @@ def selftest():
     ck("strict expiry ignores an advisory record, earliest does not",
        strict_expiry(mixed, ("kimi",), {}) == now + 99 and earliest_expiry(mixed, ("kimi",), {}) == now - 99)
     ck("decide: nothing live -> none", decide(now, None, {}) == "none")
-    ck("decide: > 72 h away -> wait", decide(now, now + 73 * 3600, {}) == "wait")
+    ck("decide: not due during this packet's life -> wait", decide(now, now + 93 * 3600, {}) == "wait")
     ck("decide: within 72 h, no packet -> run", decide(now, now + 70 * 3600, {}) == "run")
+    ck("decide: S809 due seconds after the 72 h mark -> run (three tries, not two)",
+       decide(now, now + 72 * 3600 + 20, {}) == "run")
+    with tempfile.TemporaryDirectory() as td:
+        row = lambda r: {"case": "c", "system": "s", "user": r, "max_tokens": 9, "provider": "kimi", "task": r}
+        p = Path(td) / "run-kimi.json"
+        p.write_text(json.dumps([row("late"), row("soon"), row("gone")]))
+        h = sha(p.read_bytes())
+        due_rec = lambda exp: dict(rec("kimi", "kimi-k3", exp), prompt_sha256=sha(b"s"), evidence_files={"r": h})
+        three = {"foundation:late": {"enabled": True, "evaluations": [due_rec(now + 93 * 3600)]},
+                 "foundation:soon": {"enabled": True, "evaluations": [due_rec(now + 91 * 3600)]},
+                 "foundation:gone": {"enabled": True, "evaluations": [due_rec(now - 99 * 3600)]}}
+        tasks = lambda due: [x["task"] for x in build_manifest(three, ("kimi",), {}, {h: p}, {}, due)[0]]
+        ck("manifest: S809 only approvals due within DUE_H, expired ones included",
+           tasks(now + DUE_H * 3600) == ["soon", "gone"])
+        ck("manifest: --force still tests every approval", tasks(None) == ["late", "soon", "gone"])
+        ck("manifest: missing evidence is reported for due approvals only",
+           [m[0] for m in build_manifest(three, ("kimi",), {}, {}, {}, now)[1]] == ["foundation:gone"] * 2)
+        packet = Path(td) / "packet"; packet.mkdir()
+        sh = lambda e: sha(json.dumps(e, sort_keys=True).encode())
+        soon = three["foundation:soon"]["evaluations"][0]; soon["expires_at"] = now + 70 * 3600
+        gone = three["foundation:gone"]["evaluations"][0]
+        (packet / "manifest-cumulus.json").write_text(json.dumps([{"old_record_sha256": sh(x)} for x in (soon, gone)]))
+        covers = lambda: packet_covers(packet, three, ("kimi",), {}, now)
+        ck("reuse: S809 a packet holding every due approval is reused, a later one may be absent", covers())
+        soon["contract_sha256"] = "repinned"
+        ck("reuse: S809 a due approval repinned since the packet -> re-run", not covers())
+        soon.pop("contract_sha256"); three["foundation:late"]["evaluations"][0]["expires_at"] = now + 24 * 3600
+        ck("reuse: S809 an omitted approval whose date moved closer -> re-run", not covers())
+        ck("reuse: S809 no packet -> re-run", not packet_covers(None, three, ("kimi",), {}, now))
+    # The review (foundation_renewal_auto.run_once) calls a record due 72 h before
+    # expiry while its packet is up to 20 h old: every such record must be in the packet.
+    ck("due window covers any review of this packet", all(
+        exp <= now + DUE_H * 3600 for age in range(0, STALE_H + 1) for exp in [now + age * 3600 + 72 * 3600]))
     ck("decide: fresh packet for the same expiry -> remind, no re-run",
        decide(now, now + 30 * 3600, {"last_run_at": now - 3600, "last_run_for": now + 30 * 3600}) == "remind")
     ck("decide: packet older than STALE_H -> run again (installer needs < 24 h)",
