@@ -18,13 +18,10 @@
 		<string>/usr/bin/python3</string>
 		<string>/Users/buddy/projects/cirrus-digest/spend_watch.py</string>
 	</array>
-	<!-- S809: cloud spending notices, hourly at :52. Reads one file; blocks nothing.
+	<!-- S809: cloud spending notices, hourly. Reads one file; blocks nothing.
 	     Registered in job_status as spendwatch. Trial ends 2027-01-05. -->
-	<key>StartCalendarInterval</key>
-	<dict>
-		<key>Minute</key>
-		<integer>52</integer>
-	</dict>
+	<key>StartInterval</key>
+	<integer>3600</integer>
 	<key>StandardOutPath</key>
 	<string>/Users/buddy/projects/cirrus-digest/logs/spendwatch.log</string>
 	<key>StandardErrorPath</key>
