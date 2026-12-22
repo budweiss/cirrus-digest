@@ -210,21 +210,27 @@ def plan_edits(current: dict, edits: list):
 
 def parse_model_json(text: str):
     """Parse the model's JSON reply, tolerating markdown fences / prose edges."""
-    t = text.strip()
-    m = re.search(r'```(?:json)?\s*(\{.*\})\s*```', t, re.DOTALL)
-    if m:
-        t = m.group(1)
-    else:
-        # trim to the outermost object
-        i, j = t.find("{"), t.rfind("}")
-        if i == -1 or j == -1:
-            raise ValueError("no JSON object in model reply")
-        t = t[i:j + 1]
-    # strict=False: raw control characters (literal newlines/tabs) are legal
-    # content here — the model's patch replies carry file text, and strict
-    # mode killed both nightly attempts for prop-2026-09-12-379843
-    # ("Invalid control character at: line 1 column 511").
-    return json.loads(t, strict=False)
+    # Decode whole objects, never search inside a broken patch for a usable
+    # fragment. Raw newlines and tabs in file contents remain legal (S178).
+    decoder = json.JSONDecoder(strict=False)
+    start = text.find("{")
+    if start < 0:
+        raise ValueError("no JSON object in model reply")
+    patch, end = decoder.raw_decode(text, start)
+    original = text[start:end]
+    while True:
+        start = text.find("{", end)
+        if start < 0:
+            return patch
+        # An explanatory note can contain a literal placeholder like {name}.
+        placeholder = re.compile(r"\{[A-Za-z_][A-Za-z_0-9]*\}").match(text, start)
+        if placeholder:
+            end = placeholder.end()
+            continue
+        _, end = decoder.raw_decode(text, start)
+        if text[start:end] != original:
+            raise ValueError("conflicting JSON objects in model reply")
+
 
 
 def may_build(item: dict) -> bool:
@@ -2935,6 +2941,22 @@ def _selftest():
     check("parse_model_json: fenced", j["summary"] == "s")
     j = parse_model_json('Sure!\n{"summary":"s2","files":[{"path":"a.py","content":"c"}],"notes":""} thanks')
     check("parse_model_json: prose-wrapped", j["files"][0]["path"] == "a.py")
+
+    sample = json.dumps({"files": [{"path": "a.py", "content": "x = {1: '}'}"}]})
+    for label, reply in (("duplicate", sample + sample),
+                         ("fenced duplicates", ("```json\n" + sample + "\n```\n") * 2),
+                         ("placeholder note", sample + " note {example}")):
+        check("parse_model_json: " + label, parse_model_json(reply) == json.loads(sample))
+    for label, reply in (("conflict", sample + '{"files":[]}'),
+                         ("partial repeat", sample + '{"files":['),
+                         ("broken wrapper", '{"files":[' + sample),
+                         ("non-JSON text", 'no patch')):
+        try:
+            parse_model_json(reply)
+        except ValueError:
+            check("parse_model_json: rejected " + label, True)
+        else:
+            check("parse_model_json: rejected " + label, False)
 
     # S178: RAW control characters inside JSON string values — models emit
     # unescaped newlines/tabs when writing code into patch strings. Strict
