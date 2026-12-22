@@ -66,6 +66,12 @@ REUSE_H = 12
 # STALE_H old, so the run must cover both. A plain 72 h would drop one of the three
 # tries: an approval tested at 04:40:20 expires 72 h and 20 s after a 04:40 run.
 DUE_H = WINDOW_H + STALE_H
+# Buddy, 12-16 (S761) and again 12-21: this approval lapses, no repair budget. Its date
+# is advisory, so the job keeps using it; testing it daily only cost money (S809).
+# (route, field, provider): this builder leaves out a record that expired before then.
+# Any later expiry, as after a requalification, brings it back. It is not a hold: it
+# also drops out of the stuck list and the morning brief.
+LET_LAPSE = {("foundation:business-idea-ideate", "evaluations", "anthropic"): 1797638400}  # 2026-12-19 00:00 UTC
 VALIDITY_S = 7 * 86400
 LOCAL = ("ollama", "vllm")
 CLOUD = ("anthropic", "kimi")
@@ -104,6 +110,8 @@ def live_records(projects, providers, served):
         for field in ("evaluations", "judge_evaluations"):
             for i, e in enumerate(route.get(field, [])):
                 if e.get("approved") is not True or e.get("id") not in providers:
+                    continue
+                if e.get("expires_at", float("inf")) < LET_LAPSE.get((key, field, e["id"]), 0):
                     continue
                 # S710: a route that names its own local endpoint is served by it
                 if e["id"] in LOCAL and served.get("%s/%s" % (key, e["id"]), served.get(e["id"])) != e.get("model"):
@@ -814,6 +822,11 @@ def selftest():
     ck("live: a disabled route is not renewed", all(k != "foundation:off" for k, *_ in live))
     ck("live: a local model the slot no longer serves lapses", all(e["model"] != "qwen-old" for *_, e in live))
     ck("live: an unapproved record is not renewed", all(e["approved"] for *_, e in live))
+    cut = LET_LAPSE[("foundation:business-idea-ideate", "evaluations", "anthropic")]
+    idea = lambda pid, exp: {"foundation:business-idea-ideate": {"enabled": True, "evaluations": [rec(pid, "m", exp)]}}
+    ck("live: S809 an approval Buddy let lapse is not tested; its requalified or sibling record is",
+       [len(list(live_records(idea(p, x), ("anthropic", "kimi"), {})))
+        for p, x in (("anthropic", cut - 1), ("anthropic", cut), ("kimi", cut - 1))] == [0, 1, 1])
     ck("live: CIRRUS (ollama only) owns no cloud record", not list(live_records(projects, ("ollama",), {})))
     ck("expiry: earliest live one (30 h), not the lapsing qwen (2 h)",
        earliest_expiry(projects, ("anthropic", "kimi", "vllm"), served) == now + 30 * 3600)
