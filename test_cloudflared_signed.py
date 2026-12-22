@@ -1,5 +1,6 @@
 import io
 import hashlib
+import json
 import tarfile
 import tempfile
 import unittest
@@ -82,3 +83,23 @@ class TrustTest(unittest.TestCase):
                 mac.stage(lambda *_: raw.getvalue(), ("1", "", digest), Path(d)/"binary")
             call.assert_called_once()
             self.assertIn("--check-notarization", call.call_args.args[0])
+
+
+class ReleaseTest(unittest.TestCase):
+    """release() decides what may be downloaded; SignedTest replaces it with a stand-in."""
+    def read(self, **change):
+        base = "https://github.com/cloudflare/cloudflared/releases/download/2026.11.2/cloudflared-darwin-arm64.tgz"
+        asset = {"name": "cloudflared-darwin-arm64.tgz", "browser_download_url": base, "digest": "sha256:" + "a" * 64}
+        asset.update({k: change.pop(k) for k in list(change) if k in asset})
+        return mac.release(lambda url: json.dumps(dict({"tag_name": "2026.11.2", "assets": [asset]}, **change)), "r"), base
+
+    def test_stable_release_is_accepted(self):
+        got, url = self.read()
+        self.assertEqual(got, ("2026.11.2", url, "sha256:" + "a" * 64))
+
+    def test_anything_else_is_refused(self):
+        for change in ({"prerelease": True}, {"draft": True}, {"tag_name": "v1.2.3"}, {"tag_name": "2026.11.3"},
+                       {"browser_download_url": "https://evil.example/x.tgz"}, {"digest": "md5:abc"}, {"digest": None},
+                       {"name": "cloudflared-darwin-amd64.tgz"}, {"assets": []}):
+            with self.subTest(change), self.assertRaises(ValueError):
+                self.read(**change)

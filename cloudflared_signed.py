@@ -138,3 +138,19 @@ def update(ops, state, fetch, releases, verify, vt, check=False, force=False, wa
         except Exception:
             pass
         return finish("ROLLBACK-FAILED")
+
+
+def selftest():
+    """Run the existing suites through the builder's supported gate. Fakes only: no network, no service."""
+    import unittest
+    suite = unittest.defaultTestLoader.loadTestsFromNames(["test_cloudflared_signed", "test_cloudflared_update_monitor"])
+    if not suite.countTestCases():
+        return 1
+    return 0 if unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful() else 1
+
+
+if __name__ == "__main__":
+    import sys
+    if sys.argv[1:] != ["--selftest"]:
+        sys.exit("usage: cloudflared_signed.py --selftest")
+    sys.exit(selftest())
