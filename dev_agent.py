@@ -210,6 +210,33 @@ def plan_edits(current: dict, edits: list):
 
 def parse_model_json(text: str):
     """Parse the model's JSON reply, tolerating markdown fences / prose edges."""
+    t = text.strip()
+    m = re.search(r'```(?:json)?\s*(\{.*\})\s*```', t, re.DOTALL)
+    if m:
+        t = m.group(1)
+    else:
+        # trim to the outermost object
+        i, j = t.find("{"), t.rfind("}")
+        if i == -1 or j == -1:
+            raise ValueError("no JSON object in model reply")
+        t = t[i:j + 1]
+    # strict=False: raw control characters (literal newlines/tabs) are legal
+    # content here — the model's patch replies carry file text, and strict
+    # mode killed both nightly attempts for prop-2026-09-12-379843
+    # ("Invalid control character at: line 1 column 511").
+    return json.loads(t, strict=False)
+
+
+def parse_build_reply(text: str):
+    """Keep fenced prose handling and confine recovery to direct builds."""
+    # The legacy parser trims at the final closing brace, hiding a second
+    # truncated object. Do not silently accept an unfinished patch.
+    if re.search(r'\{\s*"', text[text.rfind("}") + 1:]):
+        raise ValueError("unfinished JSON object after build reply")
+    try:
+        return parse_model_json(text)
+    except ValueError:
+        pass
     # Decode whole objects, never search inside a broken patch for a usable
     # fragment. Raw newlines and tabs in file contents remain legal (S178).
     decoder = json.JSONDecoder(strict=False)
@@ -230,7 +257,6 @@ def parse_model_json(text: str):
         _, end = decoder.raw_decode(text, start)
         if text[start:end] != original:
             raise ValueError("conflicting JSON objects in model reply")
-
 
 
 def may_build(item: dict) -> bool:
@@ -457,7 +483,7 @@ def build_model_patch(system: str, user: str, attempts: int = 2):
             reply = call_claude_build(system, user)
             if not (reply and reply.strip()):
                 raise ValueError("empty model reply")
-            return parse_model_json(reply)
+            return parse_build_reply(reply)
         except (ValueError, RuntimeError, _rq.RequestException) as e:
             # ValueError covers json.JSONDecodeError (truncated/unterminated);
             # RuntimeError covers the "no text in model reply" 0-char case.
@@ -2943,20 +2969,29 @@ def _selftest():
     check("parse_model_json: prose-wrapped", j["files"][0]["path"] == "a.py")
 
     sample = json.dumps({"files": [{"path": "a.py", "content": "x = {1: '}'}"}]})
+    wrapped = "Changed d = {1: 2} as asked.\n```json\n" + sample + "\n```\nNote {2: 3}"
+    check("parse_build_reply: preserve fenced patch with surrounding braces",
+          parse_build_reply(wrapped) == json.loads(sample))
+    try:
+        parse_model_json(sample + sample)
+    except ValueError:
+        check("council parser still rejects repeated patches", True)
+    else:
+        check("council parser still rejects repeated patches", False)
     for label, reply in (("duplicate", sample + sample),
                          ("fenced duplicates", ("```json\n" + sample + "\n```\n") * 2),
                          ("placeholder note", sample + " note {example}")):
-        check("parse_model_json: " + label, parse_model_json(reply) == json.loads(sample))
+        check("parse_build_reply: " + label, parse_build_reply(reply) == json.loads(sample))
     for label, reply in (("conflict", sample + '{"files":[]}'),
                          ("partial repeat", sample + '{"files":['),
                          ("broken wrapper", '{"files":[' + sample),
                          ("non-JSON text", 'no patch')):
         try:
-            parse_model_json(reply)
+            parse_build_reply(reply)
         except ValueError:
-            check("parse_model_json: rejected " + label, True)
+            check("parse_build_reply: rejected " + label, True)
         else:
-            check("parse_model_json: rejected " + label, False)
+            check("parse_build_reply: rejected " + label, False)
 
     # S178: RAW control characters inside JSON string values — models emit
     # unescaped newlines/tabs when writing code into patch strings. Strict
