@@ -5,7 +5,7 @@ The Monday snow updates are set up. You will get one every Monday morning from D
 
 Each one covers:
 - Whether our season forecast changed
-- Cold weather blocking: where it stands and whether it changed since the last update. If it changed, the subject line will say so.
+- Cold weather blocking: where it stands and whether it changed since the last update. If it changed, the email will say so.
 - Snow so far in Philadelphia against normal
 
 One early sign on blocking since this morning's email: a wider Arctic index (the AO) is forecast to turn negative around January 1. That can come before blocking, but it is not blocking yet. The main index (the NAO) was still positive on December 20, and NOAA's model average keeps it positive through January 6. Our season forecast is unchanged.
