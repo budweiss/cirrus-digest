@@ -211,6 +211,9 @@ CADENCE_H = {
     "telewardenfix":        22,  # S614: CIRRUS 13:15/17:00, independent of desktop
     # S629: Brave Postpaid -> Prepaid switch (brave_plan.py), every 30 min on CIRRUS.
     "braveplan":            2,
+    # S809: hourly cloud spending notices, 14-day trial to 2027-01-05 (spend_watch.py).
+    "spendwatch":           2,   # CIRRUS LaunchDaemon
+    "spendwatchcumulus":    2,   # cumulus1 system timer
     # S737: two jobs placement found unwatched. Rime (cumulus1 timer :05/:35) also
     # watches the archive, report and Wisp jobs, so it must not stop unseen.
     "rimehealth":           2,   # written by a systemd ExecStartPost on cumulus1
@@ -255,6 +258,7 @@ REMOTE_JOBS   = {"billsnow", "billnewdev", "billsam", "billsampreflight", "pedag
                  "tailscalehealcumulus",                  # S579, cumulus1 system timer
                  "accesscheck",                           # S101, runs on cumulus1
                  "rimehealth",                            # S737, cumulus1 system timer
+                 "spendwatchcumulus",                     # S809, cumulus1 system timer
                  "codedrift"}                             # S767, cumulus1 system timer
 REMOTE_HOST   = "buddy@192.168.0.204"                     # cumulus1 over LAN (CIRRUS read-only key)
 REMOTE_STATUS = "cirrus-digest/logs/jobs-status.json"     # ~ on cumulus1
@@ -1168,7 +1172,9 @@ def selftest():
                     _on_cumulus |= _by_file.get(base, set())
     # Connector updater intentionally records the same local name on both hosts.
     # Its unit is in this repo, unlike modelhealth; do not redirect CIRRUS to C1.
-    _both_local = {"cloudflaredupdate", "serverrequestwatch"}
+    # S809: spend_watch.py also runs on both; "spendwatch" is CIRRUS's own row and
+    # cumulus1 records "spendwatchcumulus", which is in REMOTE_JOBS.
+    _both_local = {"cloudflaredupdate", "serverrequestwatch", "spendwatch"}
     ck("server request watch remains locally watched on each host",
        CADENCE_H.get("serverrequestwatch") == 0.25 and "serverrequestwatch" not in REMOTE_JOBS)
     ck("connector updater remains locally watched on each host",

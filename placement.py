@@ -58,6 +58,8 @@ ALLOWED_BOTH = {
     "netsample": "each box samples its own counters; the whole point is per-box",
     "tailscaleheal": ("S579: each box keeps ITS OWN tailscaled on the tailnet; a box "
                       "off the tailnet cannot be repaired from another one"),
+    "spendwatch": ("S809: each box adds up ITS OWN spending ledger, so one box "
+                   "being down cannot hide the other's cloud spending"),
     "watchdog": "each box watches its own services",
     "deadman": "each box proves its own liveness",
     "rebootmonthly": ("each box reboots ITSELF, on DIFFERENT days (CIRRUS the 1st, "

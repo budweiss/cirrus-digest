@@ -1,0 +1,10 @@
+# S809: hourly at :52. The 14-day trial ends 2027-01-05.
+[Unit]
+Description=Cloud spending notices timer (S809)
+
+[Timer]
+OnCalendar=*-*-* *:52:00
+Persistent=false
+
+[Install]
+WantedBy=timers.target
