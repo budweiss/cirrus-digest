@@ -1072,6 +1072,36 @@ def asks_for_work(own_words: str) -> bool:
     return bool(_ASKS_FOR_WORK.search(own_words or ""))
 
 
+# S809: a confirmation must LOOK like one. Of the five ever recorded, four were new
+# requests: two were each patched by blocking one more wording (S590, S592), and on
+# 12-21 Bill's story question, typed twice with no "?", "confirmed" a November offer to
+# redo a cover and got "Thanks, noted." both times. So the words must open with a
+# go-ahead or repeat what we offered, and no sentence may ask or order something new.
+_GO_AHEAD = re.compile(
+    r"\W*(?:(?:hi|hello|hey|thanks|thank you|great|perfect|good)\b[\s,.!-]*(?:\w+\s*,\s*)?)*"
+    r"(?:yes|yeah|yep|yup|ok|okay|sure|absolutely|definitely|agreed|approved|confirmed|correct"
+    r"|go ahead|go for it|proceed|please (?:do|proceed|go ahead)|do it|do that|let'?s do"
+    r"|sounds (?:good|great|fine)|looks (?:good|great|fine)|that works|works for me"
+    r"|that(?:'?s| is) (?:everything|all|it|right|correct|fine|good|perfect))\b", re.I)
+_NEW_ASK = re.compile(
+    r"(?:^|[.!;:,\n]|\b(?:and|but|also|then)\b)\s*(?:please\s+)?"
+    r"(?:what|which|who|how|when|where|why|is there|are there|tell me|give me|show me|let me know"
+    r"|look (?:for|up|into)|find|search|perform|research|compare|track|update|list)\b", re.I)
+
+
+def looks_like_go_ahead(own_words: str, promises: list) -> bool:
+    if _NEW_ASK.search(own_words):
+        return False
+    if _GO_AHEAD.match(own_words):
+        return True
+    said = set(re.findall(r"[a-z0-9]{3,}", own_words.lower()))
+    for p in promises:
+        offered = set(re.findall(r"[a-z0-9]{3,}", str(p.get("promise") or "").lower())) - {"the", "and", "you", "for"}
+        if len(offered) >= 2 and len(offered & said) >= 0.75 * len(offered):
+            return True
+    return False
+
+
 def is_confirmation(name: str, subject: str, body: str) -> list:
     """Returns the open promises this message confirms ([] if it is not one)."""
     try:
@@ -1090,7 +1120,8 @@ def is_confirmation(name: str, subject: str, body: str) -> list:
         own_words = own_words.lstrip("> \t").strip()
         if len(re.sub(r"[^A-Za-z0-9]", "", own_words)) < 2:
             return []
-        return client_promises.open_for_thread(name, subject or "")
+        promises = client_promises.open_for_thread(name, subject or "")
+        return promises if looks_like_go_ahead(own_words, promises) else []
     except Exception:
         return []
 
@@ -1888,6 +1919,24 @@ def selftest() -> int:
             check("S592: plain go-aheads still confirm",
                   all(len(is_confirmation("bill", "Re: " + SUBJ, b)) == 1 for b in (
                       "Yes please proceed", "Yes, please do.", "Sounds good, go ahead")))
+
+            check("S809: a new request with no question mark is not a yes",
+                  all(is_confirmation("bill", "Re: " + SUBJ, b) == [] for b in (
+                      "What type of technological changes could be estimated or created that "
+                      "the technician could have to try and navigate. Let\u2019s assume a jump "
+                      "77 years into the future unless you have a better suggestion.",
+                      "Tell me What type of technological changes could be estimated. Let\u2019s "
+                      "assume a jump 77 years into the future.",
+                      "Perform the same search for Sussex county Delaware.",
+                      "Look for people in Philadelphia offering snow plow services.",
+                      "Track the cold weather blocking and inform me if there is any change.",
+                      "Yes. Also look for the same contacts in Kent County.",
+                      "The invoice total seems high to me.")))
+            check("S809: a real yes still confirms, with a greeting or a signature",
+                  all(len(is_confirmation("bill", "Re: " + SUBJ, b)) == 1 for b in (
+                      "That is everything.\n\nPat Example\nPresident", "Ok", "Yes",
+                      "Hi, yes please go ahead.\n\nPat Example", "Thanks, sounds good.",
+                      "Send the whole 224 as a workbook")))
 
             _cp.close_promise(_cp.list_promises(state="open")[0]["id"], by="test")
             check("once delivered, the same reply is no longer a confirmation",
