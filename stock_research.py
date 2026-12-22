@@ -584,6 +584,18 @@ def parse_draft(answer, docs):
     return draft
 
 
+def without_old_citations(previous, docs):
+    """The previous draft for the prompt, minus citations to documents not supplied this time.
+
+    S809: the model copied those old ids and quotes word for word, 165 of 165 unmatched citations
+    over 24 runs. Each rejection then kept the same old draft in place to be copied again."""
+    if not (previous or {}).get('paragraphs'):
+        return previous
+    current = {d['id'] for d in docs}
+    return dict(previous, paragraphs=[dict(p, evidence=[e for e in p['evidence'] if e['id'] in current])
+                                      for p in previous['paragraphs']])
+
+
 def make_draft(company, docs, quote, previous, at, caller=None, audit=None):
     evidence_ready(docs, at)
     # Full sources stay archived. The model receives an explicitly limited excerpt.
@@ -594,7 +606,7 @@ def make_draft(company, docs, quote, previous, at, caller=None, audit=None):
                                              'role': company['role']},
                      'price_observation': quote, 'valuation_available': bool(supported_valuation),
                      'valuation': supported_valuation,
-                     'previous_unreviewed_draft': previous, 'sources': excerpts})
+                     'previous_unreviewed_draft': without_old_citations(previous, docs[:4]), 'sources': excerpts})
     def generate(raw_call):
         def call(system, text, task):
             answer = raw_call(system, text, task)
