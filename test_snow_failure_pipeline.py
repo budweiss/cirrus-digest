@@ -47,7 +47,7 @@ class SnowFailurePipeline(unittest.TestCase):
                 raise
         with contextlib.ExitStack() as st:
             st.enter_context(patch.object(ensemble, 'best_answer', side_effect=observe_failure))
-            for name,value in [('CREDS_PATH',creds),('OUT',self.root/'out'),('DIGEST_DIR',self.root),('REF',self.root/'ref'),('CC','fixture@example.invalid')]:st.enter_context(patch.object(snow,name,value))
+            for name,value in [('CREDS_PATH',creds),('OUT',self.root/'out'),('DIGEST_DIR',self.root),('REF',self.root/'ref'),('CC','fixture@example.invalid'),('TODAY','2026-11-02')]:st.enter_context(patch.object(snow,name,value))
             st.enter_context(patch.object(snow.sys,'argv',['bill_snow_weekly.py'] + (['--dry-run'] if material_preview else [])))
             st.enter_context(patch.object(snow,'gather_web',return_value=('' if failure=='no-evidence' else 'synthetic evidence',['https://example.invalid/source'])))
             st.enter_context(patch.object(snow,'build_prompt',return_value='synthetic forecast'))

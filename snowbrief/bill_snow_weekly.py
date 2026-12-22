@@ -32,7 +32,8 @@ contracts, money) are NEVER auto-committed — those route to Buddy.
 
 Usage:
   python3 bill_snow_weekly.py --dry-run   # research + decide + compose, PRINT, no send
-  python3 bill_snow_weekly.py             # live: email Bill ONLY on a material change
+  python3 bill_snow_weekly.py             # live: email Bill every Monday through March 2027
+                                          # (weekly_status.py); after that ONLY on a material change
 """
 import json
 import os
@@ -53,6 +54,7 @@ sys.path.insert(0, str(DIGEST_DIR))               # for cirrus_daily + llm_provi
 
 import node_info                                   # S56: sign as the running node
 import ensemble                                     # S57: council cross-check + Claude synthesis
+from snowbrief import weekly_status                 # S809: Bill's every-Monday status through March 2027
 NODE = node_info.node_name()                       # CIRRUS (dev) / CUMULUS (beta)
 
 
@@ -627,7 +629,7 @@ def build_note(info):
     if info.get("sent") is False:
         base = "send failed"
     elif info.get("sent"):
-        base = "sent material update"
+        base = "sent weekly status" if info.get("weekly") else "sent material update"
         if info.get("baseline_failed"):
             base += "; BASELINE NOT UPDATED"
     else:
@@ -659,6 +661,7 @@ def note_samples():
     """
     return [
         ("a material update went out", build_note({"sent": True}), "productive"),
+        ("a quiet week inside Bill's weekly window", build_note({"sent": True, "weekly": True}), "productive"),
         ("no material change this week",
          build_note({"reason": "no material change"}), "zero"),
         ("quiet, with a degraded local draft",
@@ -770,6 +773,19 @@ def main():
     print("material_change:", data.get("material_change"), "| sendable:", material)
     print("reason:", data.get("reason", ""))
 
+    # S809 (Bill 12-21, Buddy 12-22): through March 2027 every Monday sends. A quiet week sends
+    # the facts-only status; a full update carries the same status above its sign-off.
+    import send_guard
+    day = datetime.strptime(TODAY, "%Y-%m-%d")
+    weekly, status = weekly_status.due(day.date(), send_guard.days_since_last_send("billsnow", day)), None
+    state_path = OUT / "weekly-status.json"
+    if weekly and not _run_failed(data):
+        status = weekly_status.build(_read("baseline-outlook.md"), state_path, day.date(), NODE)
+        if material and not status:
+            status = weekly_status.UNAVAILABLE
+    if material and status:
+        data = dict(data, email_body=weekly_status.add_block(data["email_body"], status, NODE))
+
     if dry:
         print("=" * 70)
         if material:
@@ -779,6 +795,11 @@ def main():
             print("-" * 70)
             print("REFRESH_MD (first 1200 chars):")
             print((data.get("refresh_md") or "")[:1200])
+        elif status:
+            print("No material change -> live mode would send the WEEKLY STATUS:")
+            print("SUBJECT:", status["subject"])
+            print("-" * 70)
+            print(status["body"])
         else:
             print("No material change -> live mode would send NOTHING.")
         print("=" * 70)
@@ -786,7 +807,12 @@ def main():
         print("DRY RUN — nothing sent.")
         return int(_run_failed(data))
 
-    if not material:
+    if not material and weekly and not _run_failed(data) and not status:
+        print("weekly status owed, but no weather feed could be read: failing the run so the 11:00 catch-up retries.")
+        _rec(dry, False, build_note({"sent": False}))
+        return 1
+
+    if not material and not status:
         reason = data.get("reason", "")
         print(f"no material change this week — {reason}. Nothing sent.")
         _rec(dry, not _run_failed(data),
@@ -795,8 +821,11 @@ def main():
         return int(_run_failed(data))
 
     # Persist the refresh, then send to Bill (cc Buddy) via the shared SMTP sender.
-    refresh_path = OUT / f"SNOW-2026-27-Outlook-Refresh-{TODAY}.md"
-    refresh_path.write_text(data.get("refresh_md") or "")
+    if material:
+        refresh_path = OUT / f"SNOW-2026-27-Outlook-Refresh-{TODAY}.md"
+        refresh_path.write_text(data.get("refresh_md") or "")
+    else:
+        data = dict(data, email_subject=status["subject"], email_body=status["body"])
     with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as tf:
         tf.write(data.get("email_body") or "")
         bodyfile = tf.name
@@ -806,7 +835,7 @@ def main():
                         bodyfile],
                        cwd=str(DIGEST_DIR), capture_output=True, text=True, env=env)
     print((r.stdout or "") + (r.stderr or ""))
-    print("send exit:", r.returncode, "| refresh:", refresh_path.name)
+    print("send exit:", r.returncode, "| refresh:", refresh_path.name if material else "none (weekly status)")
     baseline_ok = True
     stamped = False
     if r.returncode == 0:
@@ -817,12 +846,18 @@ def main():
         stamped = send_guard.mark_sent("billsnow", data.get("email_subject") or "")
         if not stamped:
             print("WARNING: send stamp not written — a restart could re-send.")
-        baseline_ok = promote_baseline(data.get("refresh_md") or "")
+        if status:
+            try:
+                weekly_status.save(status, state_path)
+            except Exception as e:      # next week compares against an older status; the mail is out
+                print(f"WARNING: weekly status not saved ({type(e).__name__})")
+        if material:
+            baseline_ok = promote_baseline(data.get("refresh_md") or "")
     # A stale baseline fails the row so the report card shows it. Without a stamp
     # the row stays ok: a failed row and no stamp would make the catch-up re-send.
     ok = r.returncode == 0 and (baseline_ok or not stamped)
     _rec(dry, ok,
-         build_note({"sent": r.returncode == 0, "baseline_failed": not baseline_ok,
+         build_note({"sent": r.returncode == 0, "baseline_failed": not baseline_ok, "weekly": not material,
                      "draft": _draft_note()}))
 
     return int(not ok)

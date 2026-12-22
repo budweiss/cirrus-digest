@@ -14,7 +14,8 @@ re-ran it. Buddy, 10-29: "Yes, build both".
              today and today's run errored (or never ran), rerun the job once.
              send_guard still blocks a second send. Telegram Buddy on the outcome.
 
-A quiet week ("no material change", ledger ok) is not a failure and is left alone.
+A quiet week ("no material change", ledger ok) is not a failure and is left alone. Through
+March 2027 a quiet week also sends (weekly_status.py), so it is stamped like any other send.
 """
 import json
 import subprocess
@@ -131,7 +132,10 @@ def catchup(notify, *, sent_today, ledger_row, rerun, today=None, weekday=None):
     print("catchup:", why)
     if not need:
         return "skipped"
-    rc = rerun()
+    try:
+        rc = rerun()
+    except Exception as e:      # S809: a rerun that hung or crashed must still reach the alert below
+        rc = type(e).__name__
     if sent_today():
         notify(f"SNOW catch-up: the 04:00 report did not go out ({why}); the 11:00 rerun SENT it to Bill.")
         return "sent"
@@ -231,6 +235,12 @@ def selftest():
     r = catchup(msgs.append, sent_today=lambda: None, ledger_row=lambda: None,
                 rerun=rerun_fails, today="2026-10-29", weekday=3)
     ck("a hand-run on a Thursday never reruns the job", r == "skipped" and state["runs"] == 0)
+
+    def hangs():
+        raise subprocess.TimeoutExpired("job", 1700)
+    msgs.clear()
+    r = catchup(msgs.append, sent_today=lambda: None, ledger_row=lambda: None, rerun=hangs, today=today, weekday=0)
+    ck("a rerun that hangs is reported, not swallowed", r == "failed" and "TimeoutExpired" in msgs[-1])
 
     print("ALL PASS" if ok else "SOME FAILED")
     return 0 if ok else 1

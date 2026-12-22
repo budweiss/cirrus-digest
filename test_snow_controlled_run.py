@@ -29,7 +29,8 @@ class ControlledSnow(unittest.TestCase):
         self.baseline = self.root / 'ref' / 'baseline-outlook.md'
         self.baseline.write_text('old baseline')
         for name, value in [('OUT', self.root / 'out'), ('DIGEST_DIR', self.root), ('REF', self.root / 'ref'),
-                            ('TO', 'recipient@example.invalid'), ('CC', 'copy@example.invalid')]:
+                            ('TO', 'recipient@example.invalid'), ('CC', 'copy@example.invalid'),
+                            ('TODAY', '2026-11-02')]:       # before Bill's weekly window (S809)
             self.stack.enter_context(patch.object(snow, name, value))
         self.stack.enter_context(patch.object(send_guard, 'STAMP_DIR', self.root / 'receipts'))
         # NamedTemporaryFile used by the real sender path stays within our scratch.
