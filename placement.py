@@ -261,6 +261,12 @@ def check(registry, live, unreachable=()):
                 f"but has no row in the registry — add it")
     for k, r in sorted(reg_idx.items()):
         if r["state"] == "dormant":
+            # S810: a job held with `launchctl disable` alone stays loaded and
+            # keeps running until the next restart.
+            if live_idx.get(k, {}).get("live"):
+                problems.append(
+                    f"STILL ON    registry lists {r['host']}/{r['unit']} as "
+                    f"'dormant' but the box reports {live_idx[k]['state']}")
             continue
         if k not in live_idx:
             problems.append(
@@ -489,6 +495,10 @@ cumulus cirrus-gone.timer       client  04:00   live
     cp, cn = check(clean_reg, clean_live)
     ck("dormant absent or undeclared jobs are not failures", cp, [])
     ck("correct-home and dormant client jobs are not move candidates", cn, [])
+    still_on = parse_live('===== CIRRUS =====\n  com.cirrus.keep 01:00 LOADED\n'
+                          '  com.cirrus.off 02:00 LOADED\n')
+    ck("job marked dormant but still loaded is reported",
+       [x[:8] for x in check(clean_reg, still_on)[0]], ['STILL ON'])
     stopped = parse_live('===== CIRRUS =====\n  com.cirrus.keep 01:00 dormant\n')
     ck("declared live job that stopped is reported",
        any('NOT RUNNING' in x for x in check(clean_reg, stopped)[0]), True)
