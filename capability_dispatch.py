@@ -45,7 +45,7 @@ def plan(system, user, creds, *, candidates, capability, task, max_cost_usd,
                               if provider == 'anthropic' else creds.get(provider + '_model'))
                 import llm_budget
                 cfg, box, ledger = llm_budget.resolve(creds, app_dir=str(routing.ROOT))
-                output_limit = max(max_tokens, lp._EFFORT_MIN_MAX_TOKENS) if provider == 'anthropic' and lp._anthropic_extra(creds) else max_tokens
+                output_limit = lp._wire_max_tokens(provider, creds, max_tokens)
                 try:
                     estimated = llm_budget.cost_usd(configured, input_size,
                                                     output_limit, cfg)

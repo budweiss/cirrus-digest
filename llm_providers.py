@@ -248,6 +248,11 @@ def _http_post(url, headers, body, timeout=_TIMEOUT):
         raise ProviderError(str(e))
 
 
+# S809: OpenAI refuses max_tokens (HTTP 400) for these, not only for Astra. GPT-5
+# is here so model_health can still replace a retired model with a small one.
+_OPENAI_NEW_FORMAT = ('gpt-5', 'gpt-6')
+
+
 def _openai_compatible(url, key, model, system, user, max_tokens,
                        timeout=_TIMEOUT, extra=None):
     """OpenAI Chat Completions shape — shared by OpenAI, xAI (Grok), DeepSeek.
@@ -265,7 +270,7 @@ def _openai_compatible(url, key, model, system, user, max_tokens,
                          {"role": "user", "content": user}]}
     if extra:
         body.update(extra)
-    if model == 'gpt-6-astra' and url == 'https://api.openai.com/v1/chat/completions':
+    if model.startswith(_OPENAI_NEW_FORMAT) and url == 'https://api.openai.com/v1/chat/completions':
         body['max_completion_tokens'] = body.pop('max_tokens')
         body['reasoning_effort'] = 'low'
     started = time.monotonic()   # S364: client-measured wall for this attempt
@@ -379,6 +384,21 @@ _EFFORT_MIN_MAX_TOKENS = 4096
 # centrally, once, here: raise the WIRE max_tokens floor only when effort
 # is active, never lower a caller's own larger request. No caller
 # anywhere in the repo needs to know this floor exists or size around it.
+
+
+def _wire_max_tokens(provider, creds, max_tokens):
+    """The output limit actually sent (and admitted): the caller's own, or the
+    floor above for a model that thinks inside it. S809: GPT-6 Luna spent a
+    1,200-token limit thinking and returned nothing on 3 of 24 nights; at 4,096
+    none of 40 answers was empty. Astra is exempt: its callers were qualified
+    with their own limits."""
+    model = (creds.get('openai_model') or '') if provider == 'openai' else ''
+    if ((provider == 'anthropic' and _anthropic_extra(creds)) or
+            (model.startswith(_OPENAI_NEW_FORMAT) and model != 'gpt-6-astra')):
+        return max(max_tokens, _EFFORT_MIN_MAX_TOKENS)
+    return max_tokens
+
+
 def _anthropic(creds, system, user, max_tokens):
     key = creds.get("anthropic_api_key")
     if not key:
@@ -395,7 +415,7 @@ def _anthropic(creds, system, user, max_tokens):
         sys_field = system
 
     extra = _anthropic_extra(creds)
-    wire_max_tokens = max(max_tokens, _EFFORT_MIN_MAX_TOKENS) if extra else max_tokens
+    wire_max_tokens = _wire_max_tokens('anthropic', creds, max_tokens)
 
     _LAST.model = model
     body = {"model": model, "max_tokens": wire_max_tokens, "system": sys_field,
@@ -538,7 +558,8 @@ def _openai(creds, system, user, max_tokens):
     if not model:
         raise ProviderError("no openai_model set in credentials.json")
     return _openai_compatible("https://api.openai.com/v1/chat/completions",
-                              key, model, system, user, max_tokens)
+                              key, model, system, user,
+                              _wire_max_tokens('openai', creds, max_tokens))
 
 
 def _deepseek(creds, system, user, max_tokens):
@@ -770,7 +791,7 @@ def call(provider, system, user, creds, max_tokens=16384, retries=1, *,
     try:
         route_policy = llm_routing.authorize(
             provider, task or DEFAULT_TASK, creds, system, user,
-            max(max_tokens, _EFFORT_MIN_MAX_TOKENS) if provider == "anthropic" and _anthropic_extra(creds) else max_tokens,
+            _wire_max_tokens(provider, creds, max_tokens),
             privacy=privacy, session_id=session_id)
     except llm_routing.RoutingError as exc:
         raise ProviderError(str(exc)) from exc

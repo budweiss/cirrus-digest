@@ -114,6 +114,12 @@ def observe_cloud(creds, provider, *, get=None, clock=None):
         if capacity is None and provider == 'openai' and model == 'gpt-6-astra':
             capacity = 1_050_000
             row['basis'] = 'authenticated_identity_and_published_capacity'
+        # S809: both servers' openai_model. Its published maximum input, not the
+        # larger context window.
+        # https://developers.openai.com/api/docs/models/gpt-6-luna (2026-12-23)
+        if capacity is None and provider == 'openai' and model == 'gpt-6-luna':
+            capacity = 922_000
+            row['basis'] = 'authenticated_identity_and_published_capacity'
         # The authenticated OpenAI model list omits context capacity for this
         # exact model too; use its published 128k specification only after the
         # configured ID is found in that account's authenticated list.
