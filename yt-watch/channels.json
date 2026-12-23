@@ -161,6 +161,14 @@
       "lane": "hardware",
       "why": "Apple Silicon local inference, memory, concurrency and model benchmarks for Stratus.",
       "verified": "2026-12-13, 15 videos in live RSS"
+    },
+    {
+      "name": "Jay E | RoboNuggets",
+      "handle": "@RoboNuggets",
+      "channel_id": "UCgscS8mBsQZ5sFRkJIFWD7Q",
+      "lane": "hardware",
+      "why": "Buddy approved November 29 and authorized monitoring completion December 23. Target relevant future agent, skill, model and workflow uploads; no exhaustive historical-channel backfill. Initial IMSYKloMFrE review already completed with exceptions.",
+      "verified": "2026-12-23: live YouTube RSS identity and title verified; 15 feed entries."
     }
   ]
 }
