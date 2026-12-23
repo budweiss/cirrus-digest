@@ -674,6 +674,14 @@ def main(argv, record=None):
     if "--now" in argv:
         state.pop("attempts", None)
     hold = held(LOGS / "tailscale-heal.hold", now)
+    # S809: existing CIRRUS cadence also suppresses two obsolete GUI helpers.
+    # No new sends or server mutations; preserve the normal maintenance hold.
+    if me == "cirrus" and sys.platform == "darwin":
+        try:
+            from desktop_helper_guard import guard
+            state["desktop_helpers"] = guard(LOGS, repair=mode != "shadow" and not hold)["status"]
+        except Exception:
+            state["desktop_helpers"] = "guard_failed"
     state.pop("would", None)
     state.pop("defer", None)
     p = probe(cfg)
