@@ -155,6 +155,43 @@ def is_courtesy_reply(own_words: str) -> bool:
             and not _ASKS.search(rest))
 
 
+# S814: a request that only asks us to read or review something (Buddy's 12-19
+# forwarded articles) was filed as a "minor change" and waited for a build nobody
+# runs. It needs a person. Judged on the sender's own words, never the forwarded text.
+_FORWARDED = re.compile(r"-{3,}\s*Forwarded message\s*-{3,}|Begin forwarded message:", re.I)
+_FORWARD_SUBJECT = re.compile(r"^\s*(?:re\s*:\s*)?fwd?\s*:", re.I)
+_COPIED_HEADER = re.compile(r"_{8,}\s*From:|\bFrom:\s.{0,300}?\b(?:Subject|Sent|Date):", re.I | re.S)
+_FILE_FOR_READING = re.compile(r"\badd(?:ed|ing)?\b.{0,40}\b(?:learning project|reading list)\b", re.I)
+_CHANGE_VERBS = (r"fix|change|update|build|create|make|install|deploy|implement|remove|replace|rename|"
+                 r"turn (?:on|off)|set ?up|switch|schedule|stop|start|send|write|draft|run|add")
+# An instruction, not a noun: "review the schedule" passes, "schedule it" does not.
+_CHANGE_ASK = re.compile(dev_loop._act(_CHANGE_VERBS)
+                         + rf"|\b(?:and|then|also|to|should|must)\s+(?:{_CHANGE_VERBS})\b", re.I)
+_REVIEW_ASK = re.compile(r"\b(?:review|read|look (?:at|over|through)|take a look|have a look|"
+                         r"thoughts|what do you think|your (?:opinion|take|view)|fyi|"
+                         r"for your (?:information|review))\b", re.I)
+
+
+def review_only(subject: str, body: str) -> bool:
+    """True when the sender's own words only ask us to read or review something,
+    or forward it with no change asked for. An instruction to change something or
+    to add a source keeps the old route."""
+    body = body or ""
+    mark = _FORWARDED.search(body)
+    forwarded = bool(mark or _FORWARD_SUBJECT.match(subject or ""))
+    cut = mark or _COPIED_HEADER.search(body)
+    own = task_solver.strip_quoted_reply(body[:cut.start()] if cut else body)
+    if forwarded and not cut:
+        own = own[:200]                  # no visible boundary: only the opening is theirs
+    if not forwarded and not task_solver.is_reply_subject(subject):
+        own = f"{parse_request_title(subject)}. {own}"
+    if _FILE_FOR_READING.search(own):
+        return True
+    if _CHANGE_ASK.search(own) or any(re.search(p, own, re.I) for _, p in dev_loop._AUTO_PATTERNS):
+        return False
+    return forwarded or bool(_REVIEW_ASK.search(own))
+
+
 def reply_is_feedback(kind: str, projects, subject: str) -> bool:
     """A REPLY (Re:) from a research sender is feedback, not a focus topic.
     A sender on a RESEARCH_PROJECTS project counts as a research sender
@@ -1577,8 +1614,10 @@ def run(dry_run: bool = False, rescan: bool = False) -> int:
                         log(f"  ⚠️ video job did not start ({type(e).__name__})")
                 else:
                     auto = None
+                    rec["review_only"] = review_only(subject, body)
                     try:
-                        auto = task_solver.try_auto_apply_source(rec)
+                        if not rec["review_only"]:
+                            auto = task_solver.try_auto_apply_source(rec)
                     except Exception as e:
                         log(f"  auto-apply attempt failed (falling back to ticket): {e}")
                     if auto:
@@ -1591,8 +1630,14 @@ def run(dry_run: bool = False, rescan: bool = False) -> int:
                             ticket = dev_loop.ticket_create(
                                 entry["name"], entry["projects"], rec["title"],
                                 rec["body_head"][:400], origin="user-intake",
-                                project_dir=PROJECT_DIR)
+                                project_dir=PROJECT_DIR,
+                                # S814: lets a verified reply close the ticket, as for other kinds.
+                                meta={"message_id": mid},
+                                session_reason=("only asks us to read or review something"
+                                                if rec["review_only"] else ""))
                             rec["ticket_id"] = ticket["id"]
+                            if rec["review_only"]:
+                                log(f"  → read/review request — ticket {ticket['id']} for a session")
                         except Exception as e:
                             log(f"  ticket enqueue failed (backlog still recorded): {e}")
             rec["ack_sent"] = (None if rec.get("confirmation_scope") == "courtesy"
@@ -1721,6 +1766,9 @@ def run(dry_run: bool = False, rescan: bool = False) -> int:
                         f"it goes to the client when done, cc you")
             elif r.get("kind") == "deliverable":
                 flag = (f"📋 LIST/FILE request — needs building, ticket "
+                        f"{r.get('ticket_id') or '⚠️ NOT created'}")
+            elif r.get("review_only"):
+                flag = (f"📖 READ/REVIEW request for a working session, ticket "
                         f"{r.get('ticket_id') or '⚠️ NOT created'}")
             else:
                 flag = f"tier {r['tier']} ({r['tier_name']})"

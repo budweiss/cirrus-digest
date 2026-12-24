@@ -332,10 +332,14 @@ def policy_hold(text: str):
 
 
 def ticket_create(requester: str, projects, title: str, detail: str = "",
-                  origin: str = "ticket", project_dir=None, meta: dict = None):
+                  origin: str = "ticket", project_dir=None, meta: dict = None,
+                  session_reason: str = ""):
     """Classify + append one end-user ticket. Returns the ticket dict.
-    status: queued (Tier 0/1 — awaits dev-agent pickup once P2 wiring lands),
-    session (Tier 2 — needs a working session), refused (NEVER pattern).
+    status: queued (Tier 0/1), session (Tier 2 — needs a working session),
+    refused (NEVER pattern). S814: only a queued "skywarden-repair" ticket is built
+    unattended (dev_agent.promote_tickets, on purpose). A queued ticket from
+    Buddy or a client is picked up by nobody; Telewarden lists it after a day.
+    session_reason (S814): why a Tier 0/1 request needs a session, not the queue.
     meta (S264): stored as-is under "meta" for a later handler to read back
     (client key, thread subject, message id); never classified."""
     detail = (detail or title or "").strip()
@@ -355,6 +359,10 @@ def ticket_create(requester: str, projects, title: str, detail: str = "",
         status = "session"
         reason = ("policy hold, not a code defect (%s): Cowork review, not the build queue; "
                   % hold) + reason
+    for_session = status == "queued" and bool(session_reason)
+    if for_session:
+        status = "session"
+        reason = session_reason + "; " + reason
     ticket = {
         "id": f"ticket-{datetime.now().strftime('%Y%m%d-%H%M%S')}",
         "created": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
@@ -403,27 +411,33 @@ def ticket_create(requester: str, projects, title: str, detail: str = "",
     # written to a file and nobody was told, so a client question we could not
     # answer waited until somebody happened to look.
     #
-    # Only 'session' and 'refused' notify. 'queued' is picked up by the dev
-    # agent unattended, and paging a human for work that is already handled is
-    # how a notification channel gets muted.
+    # Only 'session' and 'refused' notify. A 'queued' repair ticket is built by
+    # the dev agent unattended; one from a person is not, and Telewarden lists
+    # it once it is a day old (S814). A session_reason ticket is offered to
+    # Telewarden first, which counts it in the morning brief.
     if status in ("session", "refused"):
         try:
-            _notify_ticket(requester, title, status, ticket.get("id", ""), pd)
+            _notify_ticket(requester, title, status, ticket.get("id", ""), pd,
+                           **({"offer": True} if for_session else {}))
         except Exception:
             pass          # never let a notification failure lose the ticket
     return ticket
 
 
 try:
-    from telegram_outbox import record as _outbox
+    from telegram_outbox import record as _outbox, hold as _hold
 except ImportError:  # not deployed beside this copy: send exactly as before
     def _outbox(*_a):
         pass
 
+    def _hold(*_a):
+        return False
 
-def _notify_ticket(requester, title, status, tid, pd):
+
+def _notify_ticket(requester, title, status, tid, pd, offer=False):
     """Telegram, best-effort. Bot token goes in the POST body, never the URL —
-    a URL is argv and that is how a token leaked on 2026-08-22 (T21)."""
+    a URL is argv and that is how a token leaked on 2026-08-22 (T21).
+    offer (S814): hand it to Telewarden first; sent as before if not taken."""
     import urllib.parse, urllib.request
     creds = json.loads((Path(pd) / "config" / "credentials.json").read_text())
     tok, chat = creds.get("telegram_bot_token"), creds.get("telegram_user_id")
@@ -435,6 +449,8 @@ def _notify_ticket(requester, title, status, tid, pd):
            f"from: {requester}\n{title[:180]}\n\n"
            f"Nothing is blocked on the client's side \u2014 they got a reply. "
            f"This is the part that needs you.")
+    if offer and _hold(msg, tok):
+        return
     data = urllib.parse.urlencode({"chat_id": chat, "text": msg}).encode()
     try:
         urllib.request.urlopen(urllib.request.Request(

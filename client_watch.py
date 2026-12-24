@@ -28,6 +28,7 @@ Two design notes worth keeping:
 import json
 import re
 import sqlite3
+from contextlib import closing
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -252,10 +253,12 @@ def shadow_brief(path=None, hours: int = 24):
 
 TICKETS = APP_DIR / "logs" / "dev-loop" / "ticket-queue.jsonl"
 STALE_TICKET_DAYS = 3
-REQUEST_ORIGINS = ("user-intake", "user-intake-answer-fallback", "client-deliverable", "client-confirmation")
+# Every other origin is a request from Buddy or a client. S814: an exclusion, so a
+# new kind of request ticket is checked without anyone adding it here.
+REPAIR_ORIGIN = "skywarden-repair"
 
 
-def stale_tickets(path=None, days: int = STALE_TICKET_DAYS, now=None) -> list:
+def stale_tickets(path=None, days: float = STALE_TICKET_DAYS, now=None) -> list:
     """Old open request tickets, including manual-session and deliverable work.
 
     A triage note is not delivery proof. These are review candidates, not debt;
@@ -272,11 +275,41 @@ def stale_tickets(path=None, days: int = STALE_TICKET_DAYS, now=None) -> list:
         except Exception:
             continue
         created = _parse_ts(t.get("created"))
-        if (t.get("origin") in REQUEST_ORIGINS and t.get("status") in ("queued", "session")
+        if (t.get("origin") != REPAIR_ORIGIN and t.get("status") in ("queued", "session")
                 and created and now - created > timedelta(days=days)):
             out.append({"id": t.get("id"), "requester": t.get("requester"),
                         "age_days": (now - created).days, "status": t.get("status")})
     return out
+
+
+def open_ticket_report(days: float = 1, path=None, requests_db=None) -> list:
+    """S814: stale_tickets for Telewarden (it reads both boxes with --open-tickets),
+    each with the intake request it belongs to when that is known, so one waiting
+    request does not become two cases. Ids, requesters and ages only."""
+    rows = stale_tickets(path, days)
+    if not rows:
+        return rows
+    db = Path(requests_db or APP_DIR / "data/intake-lifecycle/requests.sqlite3")
+    known = {}
+    try:
+        with closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True)) as con:
+            for rid, payload, evidence in con.execute("SELECT id, payload, evidence FROM requests"):
+                known[json.loads(evidence or "{}").get("ticket_id")] = rid[:16]
+                known[json.loads(payload)[4]] = rid[:16]
+    except (sqlite3.Error, ValueError, IndexError, TypeError):
+        pass                            # no link: at worst a second case, never a lost one
+    meta = {}
+    for line in (Path(path) if path else TICKETS).read_text().splitlines():
+        try:
+            t = json.loads(line)
+            meta[t.get("id")] = t.get("meta") or {}
+        except (ValueError, AttributeError):
+            continue
+    for r in rows:
+        m = meta.get(r["id"], {})
+        r["request"] = next((known[k] for k in (r["id"], m.get("request_origin"), m.get("message_id"))
+                             if k and k in known), None)
+    return rows
 
 
 def ticket_brief(path=None, days: int = STALE_TICKET_DAYS):
@@ -778,5 +811,8 @@ def selftest() -> int:
 
 if __name__ == "__main__":
     import sys
+    if "--open-tickets" in sys.argv:         # S814: Telewarden's read; raises if unreadable
+        print(json.dumps(open_ticket_report()))
+        sys.exit(0)
     if "--selftest" in sys.argv or len(sys.argv) == 1:
         sys.exit(selftest())

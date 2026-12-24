@@ -83,6 +83,12 @@ WAITING_NOTE = "CIRRUS repair worker: outside its automatic repair scope, waitin
 # read-only, no model) and opens one needs-buddy case for a request still unanswered
 # CLIENT_WAIT_H after it arrived: no automated route is answering it. The case closes
 # itself when the trace shows an answer.
+# S814: Buddy's 12-19 requests sat four days as "queued" tickets. Only Skywarden's
+# repair tickets are ever built from that queue, and the check above skips Buddy's own
+# mail. Each pass also reads both boxes' open request tickets (client_watch, read-only,
+# ids and ages only) and keeps one case per ticket older than a day. The case waits for a
+# session like other work outside the fixer's scope: listed in the brief, one message to
+# Buddy after WAIT_H more. It closes itself when the ticket is closed.
 CLIENT_WAIT_H = 6
 CLIENT_DAYS = 3
 # S701: needs-buddy cases never left the list: on 11-30 15 were open, 7 of them with no
@@ -738,6 +744,61 @@ def client_waits(cases, traces, now, notices):
         notices.append(f"Needs you, could not be corrected: {text} [{cid}]")
 
 
+def read_open_tickets():
+    """{box: rows, or None when that box could not be read}. client_watch sets the age."""
+    out = {}
+    for box, argv in (("cirrus", [sys.executable, "client_watch.py", "--open-tickets"]),
+                      ("cumulus1", SSH + ["-n", C1, "cd cirrus-digest && .venv/bin/python3 "
+                                          "client_watch.py --open-tickets"])):
+        try:
+            r = subprocess.run(argv, capture_output=True, text=True, timeout=90, cwd=HERE)
+            rows = json.loads(r.stdout) if r.returncode == 0 else None
+            out[box] = rows if isinstance(rows, list) else None
+        except Exception:  # noqa: BLE001 -- unread is reported, never an empty queue
+            out[box] = None
+    return out
+
+
+def ticket_waits(cases, tickets, now):
+    """S814: one waiting case per open request ticket, closed when the ticket closes."""
+    for box, rows in tickets.items():
+        if rows is None:
+            continue
+        still_open = set()
+        for t in rows:
+            cid = "tw-ticket-" + hashlib.sha1(f"{box}|{t['id']}".encode()).hexdigest()[:10]
+            still_open.add(cid)
+            c = cases.get(cid)
+            if c is None:
+                req = f"{box.upper()}|{t.get('request')}"
+                client = cases.get("tw-client-" + hashlib.sha1(req.encode()).hexdigest()[:10])
+                if client and client["status"] != "verified":
+                    continue                     # that request already has its own case
+                c = cases[cid] = {
+                    "id": cid, "source": box, "job": "request_ticket", "private": False,
+                    "first": now, "count": 1, "status": "new", "fixed_at": None, "history": [],
+                    "explanation": "From the box's ticket queue. Nothing builds a request ticket "
+                                   "automatically: do the work in a session, reply, then close it "
+                                   "with dev_loop.py --ticket-update."}
+            if c["status"] in ("new", "fixed", "verified"):
+                again = "; still open in the queue" if c["history"] else ""
+                c.update(status="explained", fixed_at=None)
+                c["history"].append({"t": now, "status": "explained",
+                                     "note": f"{WAITING_NOTE} (request_ticket){again}"})
+            elif session_held(c):
+                continue                         # a session set it aside on purpose
+            days = t.get("age_days") or 1
+            c["title"] = (f"Request {t['id']} ({t.get('requester')}, {box}) open "
+                          f"{days} day{'s' if days != 1 else ''}")
+            c["sample"] = c["title"] + f", status {t.get('status')}. No automated job works on it."
+            c.update(last=now, days={_day(now): 1})
+        for c in cases.values():
+            if (c["job"] == "request_ticket" and c["source"] == box and c["id"] not in still_open
+                    and c["status"] != "verified"):
+                c.update(status="verified", fixed_at=now)
+                c["history"].append({"t": now, "status": "verified", "note": "the ticket was closed"})
+
+
 def retire_quiet(cases, now):
     """S707: a case waiting for a session closes the same way. None ever left: the
     12-03 brief listed 101, 75 of them quiet for 3 to 13 days (the 11-26 DNS outage,
@@ -784,8 +845,9 @@ def reconciliation_snapshots():
 
 
 # ── one pass ─────────────────────────────────────────────────────────────────
-def run_pass(readers=None, now=None, send=None, record=None, clients=None):
-    """readers: {source: fn(cursor) -> rows}; clients: fn() -> client traces (S696).
+def run_pass(readers=None, now=None, send=None, record=None, clients=None, tickets=None):
+    """readers: {source: fn(cursor) -> rows}; clients: fn() -> client traces (S696);
+    tickets: fn() -> open request tickets per box (S814).
     Returns (ok, summary)."""
     now = time.time() if now is None else now
     if disabled():
@@ -847,6 +909,15 @@ def run_pass(readers=None, now=None, send=None, record=None, clients=None):
             cursors[src] = advance(cur, fresh)
         if production or clients is not None:
             client_waits(cases, (clients or read_client_traces)(), now, notices)
+        if production or tickets is not None:
+            found = (tickets or read_open_tickets)()
+            for box, rows in found.items():
+                h = health.setdefault(box + " tickets", {})
+                if rows is None:
+                    h.update(err="request tickets unreadable", err_since=h.get("err_since") or now)
+                else:
+                    h.update(ok_at=now, err=None, err_since=None)
+            ticket_waits(cases, found, now)
         if production:
             from telewarden_reconcile import apply
             apply(cases, reconciliation_snapshots(), now, _epoch, held=session_held)
