@@ -750,15 +750,15 @@ def ack_body(rec: dict) -> str:
     if auto and auto.get("already_present"):
         return (f"Hi {name},\n\nGot it — that source is already being monitored:"
                 f"\n\n    {rec['title']}\n\nNothing further needed.\n\n— {node}")
-    if rec["tier"] >= dev_loop.TIER_DESIGN:
-        eta = "It's been scheduled for an upcoming working session."
+    # S814: nothing builds or schedules these automatically, so the reply names no
+    # build cycle, session or date. Telewarden lists one still open after a day.
+    if rec.get("review_only"):
+        opening, promise = "Got it. We'll read this:", "We'll email you what we find."
     else:
-        eta = ("It's queued as a minor change and will be picked up in an "
-               "upcoming build cycle.")
-    return (f"Hi {name},\n\nGot it — your request has been received and logged:\n\n"
-            f"    {rec['title']}\n\n{eta}\n"
-            "You'll get another email when it ships. If anything about it is "
-            f"wrong, just reply to this email.\n\n— {node}")
+        opening, promise = "Got it. We've logged your request:", "We'll email you when it's done."
+    return (f"Hi {name},\n\n{opening}\n\n    {rec['title']}\n\n"
+            f"{promise} We can't give you a time yet. If anything above is wrong, "
+            f"just reply to this email.\n\n— {node}")
 
 
 def _settle_tickets(rec: dict, delivered: bool, mark: int):
@@ -2022,7 +2022,7 @@ def selftest() -> int:
     check("confirmation ack is a short thanks (S568)", "Thanks, noted." in ack_body(rec_c))
     for _k in ("research", "feedback", "deliverable", "answer", "resend", "confirmation", "video"):
         check(f"'{_k}' ack is not the build template (S568)",
-              "when it ships" not in ack_body(dict(rec_c, kind=_k)))
+              "give you a time yet" not in ack_body(dict(rec_c, kind=_k)))
     # S660: Buddy's VIDEO: mail. The host flag is pointed at a temp file, never the live one.
     import tempfile as _tfv
     _saved_cfg = video_intake.CONFIG
@@ -2169,8 +2169,13 @@ def selftest() -> int:
     check("held ack no longer says 'never automated'",
           "never automated" not in ack_body(rec2))
     check("a credential hold says so", "password" in ack_body(rec3))
-    check("minor ack mentions build",
-          "build cycle" in ack_body(rec) or "scheduled" in ack_body(rec))
+    for _t in (dev_loop.TIER_CONFIRM, dev_loop.TIER_DESIGN):      # S814
+        _a = ack_body(dict(rec, tier=_t))
+        check(f"tier {_t} ack promises no build cycle, session or date",
+              "We'll email you when it's done. We can't give you a time yet." in _a
+              and not re.search(r"build cycle|scheduled|minor change|ships", _a))
+    check("a read/review ack says we'll read it",
+          "We'll read this:" in ack_body(dict(rec, review_only=True)))
 
     # bounce detection
     check("mailer-daemon matches", bool(BOUNCE_FROM_RX.match("mailer-daemon@googlemail.com")))
