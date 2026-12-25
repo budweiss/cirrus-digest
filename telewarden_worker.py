@@ -132,16 +132,61 @@ NEEDS_BUDDY_HOLDS = ('protected_', 'outside_automatic_repair_scope',
 WAIT_HOLDS = ('cloud_budget_unavailable', 'cloud_cost_unknown',
               'global_cloud_budget_denied', 'worker_daily_budget_exhausted')
 RETRY_NOTE = 'CIRRUS repair worker will retry: '
-RETRY_LIMIT = 3
+RETRY_LIMIT = 10
+# Only synthetic validation failures and model-format errors can improve on
+# immediate retry. All other failures leave the loop, especially deployment.
+REFINE = {'invalid_model_json', 'model_identity_or_completion_failed',
+          'invalid_edits', 'edit_not_unique', 'patch_size', 'SyntaxError',
+          'regression_required', 'regression_assert_required', 'resolution_not_proven',
+          'regression_not_reproduced', 'regression_not_fixed', 'existing_suite_failed',
+          'independent_review_rejected', 'model_needs_more_evidence'}
+
+
+def attempt_state(case):
+    state = case.get('repair_progress', {})
+    if state.get('fixed_at') == case.get('fixed_at') and state:
+        if (type(state.get('count')) is not int or not 0 <= state['count'] <= RETRY_LIMIT
+                or not isinstance(state.get('feedback'), list)
+                or any(code not in REFINE | {'proposal_unavailable', 'validation_unavailable'}
+                       for code in state['feedback'])):
+            raise Held('attempt_counter_conflict')
+        return dict(state, feedback=state['feedback'][:])
+    return {'fixed_at': case.get('fixed_at'), 'count': 0, 'feedback': []}
+
+
+def checkpoint(case, owner, progress):
+    """Persist before inference, shared across morning and afternoon jobs."""
+    with tw._Lock():
+        cases = tw._load('cases.json', {})
+        current = cases[case['id']]
+        lease = current.get('worker_lease', {})
+        if (current['status'] != 'fixing' or lease.get('owner') != owner
+                or lease.get('until', 0) <= time.time() or tw.disabled()
+                or not (tw.base() / 'server-worker-enabled').exists()):
+            raise Held('repair_lease_unavailable')
+        if protected_reason(current) or target(current) != target(case):
+            raise Held('protected_case_changed')
+        old = attempt_state(current)
+        if old['fixed_at'] != progress['fixed_at'] or not old['count'] <= progress['count'] <= min(old['count'] + 1, RETRY_LIMIT):
+            raise Held('attempt_counter_conflict')
+        case['repair_progress'] = current['repair_progress'] = progress.copy()
+        tw._save('cases.json', cases)
+
 
 
 def hold_outcome(case, reason):
     """-> (status, note) for a case the worker could not finish this run."""
-    if reason.startswith(NEEDS_BUDDY_HOLDS):
+    if reason == 'attempt_counter_conflict':
+        return 'needs-buddy', 'CIRRUS repair worker stopped on inconsistent attempt state'
+    if attempt_state(case)['count'] >= RETRY_LIMIT:
+        return 'needs-buddy', 'CIRRUS repair worker stopped after 10 attempts: ' + reason
+    if reason.startswith(NEEDS_BUDDY_HOLDS + ('partial_deploy', 'deployment_uncertain', 'attempt_counter_conflict')):
         return 'needs-buddy', 'CIRRUS repair worker could not safely correct this case: ' + reason
     if reason in WAIT_HOLDS:
         return 'explained', 'CIRRUS repair worker is waiting for budget: ' + reason
-    tries = 1 + sum(1 for h in case.get('history', []) if h.get('note', '').startswith(RETRY_NOTE))
+    tries = 1 + sum(1 for h in case.get('history', [])
+                    if h.get('note', '').startswith(RETRY_NOTE)
+                    and h.get('t', 0) >= (case.get('fixed_at') or 0))
     if tries >= RETRY_LIMIT:
         return 'needs-buddy', 'CIRRUS repair worker could not correct this case in %d tries: %s' % (tries, reason)
     return 'explained', RETRY_NOTE + reason
@@ -535,7 +580,7 @@ def deploy(spec, owner):
         return sha
 
 
-def handle(case, owner, allow_deploy=False):
+def handle(case, owner, allow_deploy=False, deadline=None):
     job = target(case)
     if job not in TARGETS: raise Held('outside_automatic_repair_scope:' + str(job))
     filename, _ = TARGETS[job]
@@ -548,10 +593,25 @@ def handle(case, owner, allow_deploy=False):
     base = git('rev-parse', 'HEAD')
     spec = {'base': base, 'file': filename, 'old_sha': digest(source), 'case': case['id']}
     assert_deployable(spec, [inspect(), remote('--inspect')])
+    progress = attempt_state(case)
+    if progress['count'] >= RETRY_LIMIT:
+        raise Held('attempt_limit')
     failure = ''
-    for route in ('cirrus', 'cloud'):
+    route = 'cirrus'
+    local_failures = 0
+    while progress['count'] < RETRY_LIMIT:
+        progress['count'] += 1
+        if allow_deploy:
+            checkpoint(case, owner, progress)
+        attempt = progress['count']
+        receipt('attempt_started', case=case['id'], route=route, attempt=attempt)
+        stage = 'proposal'
         try:
-            proposal = model(packet + '\nPRIOR ATTEMPT: ' + failure, route, 'patch')
+            prompt = (packet + f'\nAttempt {attempt}/{RETRY_LIMIT}. Correct the prior failures. '
+                      'Use a different fix or regression where needed. Failure codes: '
+                      + json.dumps(progress['feedback']))
+            proposal = model(prompt, route, 'patch')
+            stage = 'validation'
             if proposal.get('action') not in ('patch','resolved'): raise Held('model_needs_more_evidence')
             spec['proposal'] = proposal
             local = candidate(ROOT, spec)
@@ -568,6 +628,7 @@ def handle(case, owner, allow_deploy=False):
                 review = model(review_prompt, 'cloud', 'review')
             if review.get('approved') is not True: raise Held('independent_review_rejected')
             receipt('candidate_passed', case=case['id'], route=route, file=filename)
+            stage = 'deployment'
             if not allow_deploy: return {'status': 'tested', 'case': case['id']}
             if proposal['action'] == 'resolved':
                 finish(case['id'], owner, 'accepted', 'Existing code passed a synthetic regression on both hosts and independent review; historical fault already corrected.')
@@ -578,8 +639,25 @@ def handle(case, owner, allow_deploy=False):
             return {'status': 'fixed', 'case': case['id'], 'commit': sha}
         except Exception as e:
             failure = str(e) if isinstance(e, Held) else type(e).__name__
-            receipt('attempt_failed', case=case['id'], route=route, reason=failure)
-            if failure.startswith('partial_deploy'): raise
+            receipt('attempt_failed', case=case['id'], attempt=attempt, route=route, reason=failure)
+            if stage == 'deployment':
+                if failure.startswith('partial_deploy'): raise
+                raise Held('deployment_uncertain') from e
+            # Never put exception text, test output or model responses into retries.
+            feedback = failure if failure in REFINE else stage + '_unavailable'
+            progress['feedback'].append(feedback)
+            if allow_deploy:
+                checkpoint(case, owner, progress)
+            if failure in WAIT_HOLDS or failure.startswith(NEEDS_BUDDY_HOLDS):
+                raise
+            if failure not in REFINE and (stage != 'proposal' or route != 'cirrus'):
+                raise
+            if deadline is not None and time.monotonic() + 1200 >= deadline:
+                break
+            # Give local validation feedback a second local try before API help.
+            # A local transport failure can use the API immediately.
+            local_failures = local_failures + 1 if route == 'cirrus' else 0
+            route = 'cloud' if local_failures and (local_failures >= 2 or failure not in REFINE) else 'cirrus'
     raise Held(failure)
 
 
@@ -639,12 +717,14 @@ def main():
                 if outcome is None or tw.disabled(): continue
                 if args.run: finish(case['id'], None, *outcome)
                 results.append({'case': case['id'], 'status': outcome[0], 'reason': 'outside_scope'})
+            deadline = time.monotonic() + 2600
             for case in queue([c for c in tw.open_cases() if in_scope(c)]):
+                if time.monotonic() + 1200 >= deadline: break
                 if tw.disabled(): break
                 owner = uuid.uuid4().hex
                 if args.run: case = claim(case['id'], owner)
                 try:
-                    results.append(handle(case, owner, allow_deploy=args.run))
+                    results.append(handle(case, owner, allow_deploy=args.run, deadline=deadline))
                 except Exception as e:
                     reason = str(e) if isinstance(e, Held) else type(e).__name__
                     receipt('held', case=case['id'], reason=reason)

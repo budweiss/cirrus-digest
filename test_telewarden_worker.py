@@ -137,9 +137,11 @@ class WorkerTests(unittest.TestCase):
         case['history'].append({'note': note})
         self.assertEqual(w.hold_outcome(case, 'invalid_model_json')[0], 'explained')
         case['history'].append({'note': note})
+        case['history'] *= 4
+        case['history'].append({'note': note})
         status, note = w.hold_outcome(case, 'model_needs_more_evidence')
         self.assertEqual(status, 'needs-buddy')
-        self.assertIn('3 tries', note)
+        self.assertIn('10 tries', note)
 
     def test_scope_holds_need_buddy_and_budget_waits_never_escalate(self):
         for reason in ('protected_case_requires_owned_host_workflow', 'outside_automatic_repair_scope:x'):
@@ -199,7 +201,7 @@ class WorkerTests(unittest.TestCase):
                                        mk('p1', 'stock_schedule', private=True), dict(self.case, last=0))}
         tw._save('cases.json', cases)
         sent, handled = [], []
-        def fake_handle(case, owner, allow_deploy=False):
+        def fake_handle(case, owner, allow_deploy=False, deadline=None):
             handled.append(case['id']); return {'status': 'tested', 'case': case['id']}
         import job_status, sys
         with patch.object(sys, 'argv', ['telewarden_worker.py', '--run']), \
@@ -268,5 +270,72 @@ class WorkerTests(unittest.TestCase):
             self.assertTrue(w.model('synthetic review','peer-local','review')['approved'])
             self.assertEqual(call.call_args.args[1],w.REVIEW_SYSTEM)
 
+
+
+
+class RepairLoopTests(unittest.TestCase):
+    def setUp(self):
+        import contextlib
+        stack = contextlib.ExitStack()
+        self.addCleanup(stack.close)
+        p = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        stack.enter_context(patch.dict(os.environ, TELEWARDEN_DIR=str(p)))
+        (p/'server-worker-enabled').touch()
+        (p/'telegram_outbox.py').write_text('x=1\n')
+        tw._save('cases.json', {'trial':dict(id='trial',status='new',history=[],first=0,
+                                             job='telegram_outbox',private=False)})
+        for name,value in [('ROOT',p),('guarded_packet','synthetic'),('git','base'),
+                           ('inspect',{}),('remote',{}),('candidate',{}),('assert_deployable',None),
+                           ('model',None),('deploy','tested')]:
+            obj = patch.object(w,name,p) if name=='ROOT' else patch.object(w,name,return_value=value)
+            setattr(self,name,stack.enter_context(obj))
+        self.case = w.claim('trial','local')
+
+    def test_limit_survives_worker_restart(self):
+        self.model.side_effect = w.Held('invalid_model_json')
+        with self.assertRaises(w.Held):
+            w.handle(self.case,'local',True,deadline=0)
+        self.assertEqual(self.model.call_count,1)
+        w.finish('trial','local','explained',w.RETRY_NOTE+'invalid_model_json')
+        case = w.claim('trial','next')
+        with self.assertRaises(w.Held):
+            w.handle(case,'next',True)
+        self.assertIn('invalid_model_json',self.model.call_args_list[1].args[0])
+        self.assertEqual(self.model.call_count,10)
+        self.assertEqual(w.hold_outcome(case,'invalid_model_json')[0],'needs-buddy')
+        with self.assertRaisesRegex(w.Held,'attempt_limit'):
+            w.handle(case,'next',True)
+        self.assertEqual(self.model.call_count,10)
+        self.deploy.assert_not_called()
+
+    def test_corrected_proposal_deploys_once(self):
+        self.model.side_effect = [{'action':'patch'}, {'action':'patch'}, {'approved':True}]
+        self.candidate.side_effect = [w.Held('regression_not_fixed'),{}]
+        self.assertEqual(w.handle(self.case,'local',True)['status'],'fixed')
+        self.assertEqual([x.args[1] for x in self.model.call_args_list],['cirrus','cirrus','cumulus1'])
+        self.assertIn('regression_not_fixed',self.model.call_args_list[1].args[0])
+        self.deploy.assert_called_once()
+        saved=tw._load('cases.json',{})['trial']
+        self.assertEqual(saved['repair_progress']['count'],2)
+        self.assertEqual(w.attempt_state(saved)['count'],0)
+
+    def test_uncertain_deploy_never_replayed(self):
+        self.model.side_effect = [{'action':'patch'},{'approved':True}]
+        self.deploy.side_effect = TimeoutError()
+        with self.assertRaisesRegex(w.Held,'deployment_uncertain'):
+            w.handle(self.case,'local',True)
+        self.deploy.assert_called_once()
+
+    def test_lease_loss_stops_inference(self):
+        with self.assertRaisesRegex(w.Held,'lease_unavailable'):
+            w.handle(self.case,'other',True)
+        self.model.assert_not_called()
+
+    def test_api_budget_hold_does_not_loop(self):
+        self.model.side_effect = [TimeoutError(),w.Held('worker_daily_budget_exhausted')]
+        with self.assertRaisesRegex(w.Held,'budget_exhausted'):
+            w.handle(self.case,'local',True)
+        self.assertEqual(self.model.call_count,2)
+        self.deploy.assert_not_called()
 
 if __name__ == '__main__': unittest.main()
