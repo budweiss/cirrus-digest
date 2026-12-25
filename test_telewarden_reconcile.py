@@ -1,5 +1,11 @@
+import contextlib
 import copy
+import io
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
+import job_status
 import telewarden as tw
 import telewarden_reconcile as r
 import telewarden_worker as worker
@@ -65,5 +71,18 @@ class ReconcileTests(unittest.TestCase):
         self.run_case(c,{},190+36*3600+1)
         self.assertEqual(c['workflow']['state'],'stale')
         self.assertFalse(r.active(c,190+36*3600+1))
+
+class SelftestIsolation(unittest.TestCase):
+    def test_selftest_leaves_a_live_ledger_untouched(self):
+        # S825 (T32): on CIRRUS the selftest marked the real failed stockscorecard row handled.
+        with tempfile.TemporaryDirectory() as td:
+            ledger=Path(td)/'logs/jobs-status.json';ledger.parent.mkdir()
+            ledger.write_text('{"stockscorecard":{"ok":false,"last_run":"2026-12-19T09:30:25","epoch":1}}')
+            before=ledger.read_bytes()
+            with patch.object(tw,'HERE',Path(td)),patch.object(job_status,'STATUS_PATH',ledger), \
+                 contextlib.redirect_stdout(io.StringIO()) as out:
+                rc=tw.selftest()
+            self.assertEqual(ledger.read_bytes(),before)
+            self.assertEqual(rc,0,[l for l in out.getvalue().splitlines() if l.startswith('FAIL')])
 
 if __name__=='__main__':unittest.main()

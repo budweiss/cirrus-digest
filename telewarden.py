@@ -668,10 +668,11 @@ def touch_case(cases, cid, row, item, now, cache, notices):
     c["days"][d] = c["days"].get(d, 0) + 1
     c["days"] = dict(sorted(c["days"].items())[-14:])
     stamp = _item_time(item, row["job"])
-    if stamp is None and c.get("private") and c.get("fixed_at"):
+    if stamp is None and c.get("private") and c.get("fixed_at") and row.get("via") == "jobs_check":
         # S825: jobs_check repeats a private job's last failure too, but its text stays on the
         # host, so read the run time from that job's own ledger row. stockscorecard (weekly,
-        # fixed 12-19) counted as "came back" every day until its next run.
+        # fixed 12-19) counted as "came back" every day until its next run. Only for jobs_check's
+        # repeats: the job's own message can arrive before its ledger row does.
         led = _ledger(row["source"], cache).get(row["job"])
         if isinstance(led, dict) and led.get("ok") is False:
             stamp = _epoch(led.get("last_run"))
@@ -899,7 +900,7 @@ def run_pass(readers=None, now=None, send=None, record=None, clients=None, ticke
                 kind, items = classify(row)
                 counts[kind] = counts.get(kind, 0) + 1
                 for cid, item, *name in items:
-                    touch_case(cases, cid, dict(row, job=name[0]) if name else row,
+                    touch_case(cases, cid, dict(row, job=name[0], via=row["job"]) if name else row,
                                item, now, cache, notices)
                 if row.get("ok") is False and src != "nimbus":
                     # S624: CUMULUS1's bot hung from 11-14 ~11:00; its warnings never
@@ -1444,6 +1445,12 @@ def selftest():
         print(("PASS " if cond else "FAIL ") + name)
 
     old = os.environ.get("TELEWARDEN_DIR")
+    # S825 (T32): on a host this read the live job ledger, and its "fixed" step marked the real
+    # failed stockscorecard row handled. No fixture here may reach a live ledger.
+    live = {k: globals()[k] for k in ("_ledger", "mark_job_handled")}
+    globals()["_ledger"] = lambda source, cache: cache.get(source, {})
+    marked = []
+    globals()["mark_job_handled"] = lambda c, note, cid: marked.append(cid)
     with tempfile.TemporaryDirectory() as td:
         os.environ["TELEWARDEN_DIR"] = td
         try:
@@ -1580,11 +1587,16 @@ def selftest():
                   and len(warning_items("Jobs\n☑️ a failed, handled\n⚠️ b: 2026-12-24T06:49 FAILED\n✅ c ok")) == 1)
             pc = {"tw-p": {"id": "tw-p", "source": "cirrus", "job": "stockscorecard", "private": True,
                            "status": "fixed", "fixed_at": T, "last": T, "count": 1, "days": {}, "history": []}}
+            old_run = {"cirrus": {"stockscorecard": {"ok": False, "last_run": T - 60}}}
             for ran, want in ((T - 60, "fixed"), (T + 60, "regressed")):
-                touch_case(pc, "tw-p", row("stockscorecard", "", T + 9000), "", T + 9000,
+                touch_case(pc, "tw-p", dict(row("stockscorecard", "", T + 9000), via="jobs_check"), "", T + 9000,
                            {"cirrus": {"stockscorecard": {"ok": False, "last_run": ran}}}, [])
                 check(f"S825: a private job's failure {'before' if want == 'fixed' else 'after'} its fix is "
                       f"{'the old one repeated' if want == 'fixed' else 'a regression'}", pc["tw-p"]["status"] == want)
+            pc["tw-p"]["status"] = "fixed"
+            touch_case(pc, "tw-p", row("stockscorecard", "", T + 9100), "", T + 9100, old_run, [])
+            check("S825: a private job's own new message after the fix is a regression, whatever its ledger says",
+                  pc["tw-p"]["status"] == "regressed")
             check("'not stalled' is an all-clear, a real failure beside it still is",
                   warning_items("Checked COMPLETENESS alerts. billsnow: healthy, not stalled — real research runs") == []
                   and warning_items("billsnow: NOT actually stalled. ta") == []
@@ -1918,7 +1930,9 @@ def selftest():
                       vc["case-vendor"]["title"] == "Vendor-mail reminder open"
                       and vc["case-vendor"]["status"] == "needs-buddy" and qn == [])
             os.environ["TELEWARDEN_DIR"] = td
+            check("a fixed case asks for its job's row to be marked handled (stubbed here)", marked != [])
         finally:
+            globals().update(live)
             if old is None:
                 os.environ.pop("TELEWARDEN_DIR", None)
             else:
