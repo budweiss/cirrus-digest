@@ -581,7 +581,7 @@ class Agent(unittest.TestCase):
 
     def test_failed_check_gets_one_revision_then_is_stuck(self):
         self.held()
-        bad = {'passed': False, 'issues': ['phone number not on the cited page']}
+        bad = {'passed': False, 'issues': ['phone number not on the cited page', 'wrong year', 'dead link']}
         run = fake_run([GOOD, GOOD], [bad, bad])
         notes = []
         row = A.candidates(self.root, CFG, A.Ledger(self.root))[0]
@@ -590,6 +590,39 @@ class Agent(unittest.TestCase):
         agent_calls = [c for c in run.calls if c['tools'] != ['WebFetch']]
         self.assertEqual(len(agent_calls), 2)
         self.assertIn('phone number not on the cited page', agent_calls[1]['prompt'])
+
+    def test_nearly_right_draft_is_corrected_in_place_and_sent(self):
+        # S825: Bill's 12-23 school-bus answer failed twice, the second time over one word.
+        self.held()
+        three = {'passed': False, 'issues': ['a', 'b', 'c']}
+        one = {'passed': False, 'issues': ['"first-ever" is not on the cited page']}
+        second = dict(GOOD, reply='The first-ever case opened in January. ' * 5)
+        fixed = dict(GOOD, reply='The case opened in January, says the agency. ' * 5)
+        run, sent = fake_run([GOOD, second, fixed], [three, one, {'passed': True, 'issues': []}]), []
+        row = A.candidates(self.root, CFG, A.Ledger(self.root))[0]
+        with patch('task_solver.dev_loop.ledger_append'):
+            out = A.process(self.root, CFG, row, 'k', {}, run=run, send=lambda *a: sent.append(a) or True,
+                            verify=lambda *a: {'uid': '1'}, notify=lambda t: None)
+        self.assertEqual(out, 'sent_verified')
+        repair = [c for c in run.calls if c['tools'] != ['WebFetch']][2]
+        self.assertIn('first-ever case opened', repair['prompt'])       # it gets its own draft back
+        self.assertIn('is not on the cited page', repair['prompt'])
+        self.assertEqual(repair['budget'], CFG['check_budget_usd'])
+        self.assertIn('says the agency', str(sent))
+        self.assertNotIn('first-ever', str(sent))
+
+    def test_correction_is_checked_again_and_a_rejected_draft_is_kept(self):
+        self.held()
+        bad = {'passed': False, 'issues': ['unsupported date']}
+        run = fake_run([GOOD, GOOD, GOOD], [bad, bad, bad])
+        row = A.candidates(self.root, CFG, A.Ledger(self.root))[0]
+        cfg = dict(CFG, fallback=False)
+        self.assertEqual(A.process(self.root, cfg, row, 'k', {}, run=run, send=lambda *a: self.fail('sent'),
+                                   notify=lambda t: None), 'stuck')
+        kept = list((self.root / A.STATE / 'rejected').glob('*.json'))
+        self.assertEqual(len(kept), 1)
+        self.assertEqual(kept[0].stat().st_mode & 0o777, 0o600)
+        self.assertEqual(json.loads(kept[0].read_text())['draft']['reply'], GOOD['reply'])
 
     def test_plain_text_research_reply_gets_one_more_try_and_is_sent(self):
         # S679: Bill's 11-24 word-count question went stuck when Claude wrote the email as plain text.

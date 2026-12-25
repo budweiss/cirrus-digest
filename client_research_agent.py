@@ -47,6 +47,7 @@ BRIDGE_ACTION = 'request needs a research/file/tool worker; reconcile full mail 
 _FILLER = r"(?:a|an|the|this|that|my|our|his|her|new|another|second|short|longer|more|final|book|\d+[- ]?(?:seconds?|secs?|s|minutes?|mins?))"
 MEDIA_RX = re.compile(r"(?i)\b(?:make|create|produce|remake|redo|render|generate|edit|shoot|record)\s+"
                       r"(?:" + _FILLER + r"\s+){0,4}(?:video|trailer|clip|animation|voice-?over|soundtrack|audio)s?\b")
+REPAIR_MAX = 2          # S825: correct a draft in place when its last check named this few problems
 SIGNOFFS = ('CUMULUS', 'CIRRUS')      # host config 'signoff': the box the client wrote to
 MAX_AGE = 3 * 86400         # never pick up old backlog on its own
 ALERT_AFTER = 2 * 3600
@@ -429,6 +430,25 @@ def answer(question, subject, cfg, key, run=run_claude, context=''):
         for name, dollars in (out.get('models') or {}).items():
             models[name] = round(models.get(name, 0) + dollars, 6)
         return {'attempt': attempt, 'stage': stage, 'models': sorted(out.get('models') or {})}
+
+    def check_draft(draft, attempt):
+        """Independent source check of one draft: (problems, cost)."""
+        check = run('%sQuestion:\n%s\n\nDraft reply:\n%s\n\nCited sources:\n%s' % (
+                    earlier, question, draft['reply'], json.dumps(draft['sources'])),
+                    CHECK_RULES, ['WebFetch'], cfg['check_budget_usd'], cfg['check_timeout'],
+                    cfg['model'], key, max_turns=20)
+        log.append(used(check, 'source-check', attempt))
+        try:
+            verdict = parse_json(check['text'])
+            passed = verdict.get('passed') is True and not verdict.get('issues')
+            found = [] if passed else [str(i)[:300] for i in (verdict.get('issues') or ['check_failed'])][:5]
+        except ValueError:
+            found = ['check_output_not_json']
+        if check['error']:
+            found = ['check_error']
+        log.append({'attempt': attempt, 'stage': 'check', 'passed': not found, 'issues': len(found)})
+        return found, check['cost']
+
     for attempt in range(2):
         out = run(ask + feedback + JSON_REMINDER, system, ['WebSearch', 'WebFetch'], cfg['agent_budget_usd'],
                   cfg['agent_timeout'], cfg['model'], key)
@@ -454,27 +474,37 @@ def answer(question, subject, cfg, key, run=run_claude, context=''):
             log.append({'models_total': models})
             return result, problems or ['stuck'], cost, log
         if not problems:
-            check = run('%sQuestion:\n%s\n\nDraft reply:\n%s\n\nCited sources:\n%s' % (
-                        earlier, question, result['reply'], json.dumps(result['sources'])),
-                        CHECK_RULES, ['WebFetch'], cfg['check_budget_usd'], cfg['check_timeout'],
-                        cfg['model'], key, max_turns=20)
-            cost += check['cost']
-            log.append(used(check, 'source-check', attempt))
-            try:
-                verdict = parse_json(check['text'])
-                passed = verdict.get('passed') is True and not verdict.get('issues')
-                problems = [] if passed else [str(i)[:300] for i in (verdict.get('issues') or ['check_failed'])][:5]
-            except ValueError:
-                problems = ['check_output_not_json']
-            if check['error']:
-                problems = ['check_error']
-        log.append({'attempt': attempt, 'stage': 'check', 'passed': not problems, 'issues': len(problems)})
+            problems, spent = check_draft(result, attempt)
+            cost += spent
+        else:
+            log.append({'attempt': attempt, 'stage': 'check', 'passed': False, 'issues': len(problems)})
         if not problems:
             log.append({'models_total': models})
             return result, [], cost, log
         feedback = ('\n\nAn independent check rejected your previous reply for these problems. Fix them; '
                     'remove anything you cannot support from a page you opened:\n'
                     + json.dumps([REASONS.get(p, p) for p in problems]))
+    # S825: Bill's 12-23 school-bus answer was thrown away over one unsupported word ("first-ever"),
+    # then five other models failed too and nobody answered him. Each run above starts from scratch,
+    # so a nearly right draft was never simply corrected. When the last check named only a problem or
+    # two, correct that draft in place and check it once more.
+    if result.get('status') == 'answered' and 0 < len(problems) <= REPAIR_MAX\
+            and not set(problems) & (set(REASONS) | {'check_failed'}):
+        out = run(ask + '\n\nThis is your previous reply, as JSON:\n' + json.dumps(result, ensure_ascii=False)
+                  + '\n\nAn independent check found only these problems:\n' + json.dumps(problems, ensure_ascii=False)
+                  + '\n\nReturn the same JSON object with only those problems corrected. Delete a claim you cannot '
+                    'support; add no new facts or sources. Keep every other sentence as it is.' + JSON_REMINDER,
+                  system, ['WebSearch', 'WebFetch'], cfg['check_budget_usd'], cfg['check_timeout'], cfg['model'], key)
+        cost += out['cost']
+        log.append(used(out, 'repair', 2))
+        try:
+            fixed = None if out['error'] else parse_json(out['text'])
+        except ValueError:
+            fixed = None
+        if fixed and not gate(fixed):
+            left, spent = check_draft(fixed, 2)
+            cost += spent
+            result, problems = fixed, left
     log.append({'models_total': models})
     return result, problems, cost, log
 
@@ -714,6 +744,11 @@ def process(root, cfg, row, key, creds, *, run=run_claude, send=None, verify=Non
     detail.update(log=[e for e in log if 'models_total' not in e], problems=problems[:5], models=models,
                   hold_label=(row.get('next_action') or '').split(';')[0])
     _record_cost(root, creds, cfg, cost, client, rid, models)
+    if problems and result.get('reply'):     # S825: the session that takes over starts from this draft
+        kept = Path(root) / STATE / 'rejected' / (rid[:16] + '.json')
+        kept.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        kept.touch(mode=0o600)
+        kept.write_text(json.dumps({'problems': problems, 'draft': result}, ensure_ascii=False, indent=1))
     if problems and cfg.get('fallback', True):
         try:
             fb_result, fb_problems, fb_cost, tried = fallback(question, subject, context, cfg, key, creds, client,
