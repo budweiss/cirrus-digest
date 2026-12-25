@@ -105,6 +105,12 @@ def _run(cmd: list, timeout: int = 20) -> subprocess.CompletedProcess:
 FLEET_ALIASES = {"fleetcontroller.service", "cirrus-fleetcontroller.service", "fleet-controller.service"}
 
 
+# S825: ledger jobs whose unit has another name. Skywarden looked these up by job name, got "could not
+# be found" and reported that it could not gather evidence (17 times). Read-only checks only.
+JOB_UNITS = {"foundationrenewalcumulus.service": "foundation-renewal.service",
+             "rimehealth.service": "rime-health.service"}
+
+
 def _fleet_status():
     import completeness
     feed = completeness.supervisor_feed(force=True)
@@ -122,6 +128,7 @@ def _fleet_status():
 def check_service_status(unit: str) -> str:
     """Report a systemd unit's current load/active/sub state. Read-only, no sudo."""
     unit = _normalize_unit(unit)
+    unit = JOB_UNITS.get(unit, unit)
     if unit in FLEET_ALIASES:
         out = _fleet_status()
     else:
@@ -479,6 +486,7 @@ def tail_journal(unit: str, lines: int = 40) -> str:
     """Tail recent journal output for a unit. Read-only — cumulus-supervisor
     is in the systemd-journal group, no sudo needed."""
     unit = _normalize_unit(unit)
+    unit = JOB_UNITS.get(unit, unit)
     lines = max(1, min(int(lines), 200))
     if unit in FLEET_ALIASES:
         import pwd
@@ -1048,6 +1056,8 @@ def selftest() -> bool:
         finally:
             _ledger2.STATE_DIR, _ledger2.LEDGER_JSONL, _ledger2.LEDGER_MD = _saved2
     ck("_normalize_unit appends .service", _normalize_unit("cirrus-api") == "cirrus-api.service")
+    ck("a job name whose unit is named differently resolves for the read-only checks",
+       JOB_UNITS[_normalize_unit("foundationrenewalcumulus")] == "foundation-renewal.service")
     ck("_normalize_unit leaves a full name alone",
        _normalize_unit("cloudflared.service") == "cloudflared.service")
 

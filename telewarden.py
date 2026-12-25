@@ -375,7 +375,9 @@ def norm(s):
 
 # S623: "clean, 0 overdue" in a Skywarden all-clear made a case; a zero count is not a warning.
 # S685: Skywarden's full all-clears say "nothing overdue", "no failed units".
-ZERO_RE = re.compile(r"(?i)\b(?:0|no|nothing|none) (?:[\w-]+ )?(?:overdue|fail\w*|errors?|warn\w*|missing|stale|expired)(?:\(s\))?")
+# S825: "nothing newly overdue or failed" counted, because only its first word was dropped.
+ZERO_RE = re.compile(r"(?i)\b(?:0|no|nothing|none) (?:[\w-]+ )?(?:overdue|fail\w*|errors?|warn\w*|missing|stale|expired)(?:\(s\))?"
+                     r"(?: or (?:overdue|fail\w*|errors?|warn\w*|missing|stale|expired)\b)?")
 # S624: Skywarden's "billsnow: NOT actually stalled" all-clear made three cases.
 NOT_RE = re.compile(r"(?i)\bnot (?:actually |really )?(?:a (?:systemd )?failure|an? error|stalled|stale|failing|down|missing|overdue|degraded)\b")
 # S724: Skywarden's "billsnow: NOT a defect ... the flag reads like a stalled job but
@@ -1566,6 +1568,9 @@ def selftest():
                   and warning_items("3 fixtures, 0 gate failure(s)") == []
                   and len(warning_items("0 overdue, 2 failed")) == 1
                   and len(warning_items("10 overdue")) == 1)
+            check("S825: 'nothing newly overdue or failed' is an all-clear, a failure after it is not",
+                  not sky_warning("timers: reviewed full list, nothing newly overdue or failed beyond the tracked incidents above.")
+                  and sky_warning("timers: nothing newly overdue or failed; x.service failed at 05:30"))
             check("S825: a section heading is not a warning beside its items, a lone one is",
                   [i[:3] for i in warning_items("Models\n*errors (no change):*\n• registry overdue\n• x failed")]
                   == ["• r", "• x"]
