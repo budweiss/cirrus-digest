@@ -241,6 +241,28 @@ def reconcile_contact_jobs(root):
     return changed
 
 
+def close_finished_tickets(root, requester='buddy'):
+    """S825: closing a ticket left its email held for a session forever. Three articles Buddy
+    forwarded on 12-19 were read and their tickets resolved by 12-24, yet these rows stayed
+    'blocked_no_worker', so Skywarden reported them stuck every day. Only Buddy's own mail: his
+    answers come in the Cowork chat. A client's row still needs a Sent Mail proof to close."""
+    import dev_loop
+    closed = {t.get('id'): t for t in dev_loop.ticket_load(root)
+              if t.get('status') in dev_loop.CLOSED_TICKET_STATES and t.get('requester') == requester}
+    done = 0
+    with connect(root) as db:
+        for r in list(db.execute('SELECT * FROM requests WHERE state IN (?,?)', SESSION_STATES)):
+            evidence = json.loads(r['evidence'])
+            ticket = closed.get(evidence.get('ticket_id'))
+            if ticket is None or evidence.get('client') != requester:
+                continue
+            evidence['ticket_closed'] = {'at': ticket.get('resolved_at'), 'by': ticket.get('updated_by')}
+            done += db.execute('UPDATE requests SET state=?,owner=?,next_action=?,updated=?,evidence=? WHERE id=? AND state=?',
+                               ('noted', 'intake', 'its ticket was closed: ' + str(ticket.get('resolution'))[:200],
+                                time.time(), json.dumps(evidence), r['id'], r['state'])).rowcount
+    return done
+
+
 def verify_contact_sends(root, creds, verify=None):
     """sent_unverified contact deliveries -> sent_verified on one Sent Mail copy.
 

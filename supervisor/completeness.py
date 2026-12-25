@@ -69,8 +69,11 @@ class Rule:
 
     def __init__(self, name, produced_patterns, max_zero_runs, why,
                  zero_phrases=(), produced_phrases=(), fail_phrases=(),
-                 evidence=()):
+                 evidence=(), idle=()):
         self.name = name
+        # S825: (first day, last day) spans when a clean run is meant to produce nothing.
+        # Dated, so the check comes back by itself; failed, overdue and blind runs still alarm.
+        self.idle = tuple(idle)
         self.produced_patterns = [re.compile(p, re.I) for p in produced_patterns]
         # S81, the mirror image of zero_phrases and found the same way -- by
         # running this against the LIVE CUMULUS ledger instead of a fixture.
@@ -110,6 +113,9 @@ class Rule:
         self.evidence = tuple(e.lower() for e in evidence)
         self.max_zero_runs = max_zero_runs
         self.why = why
+
+    def idle_on(self, day: str) -> bool:
+        return any(first <= day <= last for first, last in self.idle)
 
     def productivity(self, note: str):
         """(produced_total, matched_any). matched_any=False means unreadable."""
@@ -396,6 +402,9 @@ RULES = {
             "readable; games_swept is a static count (7 as of 2026-09-02) and "
             "should not move until the schedule is rolled forward.",
         evidence=("unusable",),   # rows it could not use -- a quality counter, not output
+        # S825: Justin's 2026 slate ended 12-20 (the 12-27 game is listed without an act, his
+        # choice), so zero games is right until the next schedule is loaded.
+        idle=(("2026-12-21", "2027-08-01"),),
     ),
     # Bill's other two client jobs — weekly, and they SEND him email, so a
     # stalled one is directly client-visible. Weekly cadence means the
@@ -411,6 +420,9 @@ RULES = {
         fail_phrases=("send failed",),
         why="Bill's snow outlook has sent nothing for two weeks — confirm the "
             "weather research still returns data before assuming a quiet season.",
+        # S825: quiet weeks send nothing by design outside 12-28..03-29, when every Monday
+        # sends (S809). This alarmed 88 times from 12-07 on.
+        idle=(("2026-12-01", "2026-12-27"), ("2027-03-30", "2027-11-30")),
     ),
     # S142, 2026-09-10. max_zero_runs was 2 and it fired on the ordinary case.
     # Measured that day: the PLUS layer carries 9 qualifying (>=50u, Kent+Sussex)
@@ -998,7 +1010,7 @@ def check(status=None, state=None, now=None):
             # separate state rather than silently treating it as productive.
             unreadable.append(f"{job} (note not parseable: {entry.get('note','')[:60]!r})")
             js["zero_runs"] = 0
-        elif produced > 0:
+        elif produced > 0 or rule.idle_on(now.strftime("%Y-%m-%d")):
             js["zero_runs"] = 0
         else:
             if not same_run:
@@ -1234,6 +1246,22 @@ def _selftest() -> bool:
     ck("a zero phrase beats a produced phrase in the same note",
        RULES["billsnow"].productivity("nothing to send, so nothing sent")
        == (0, True))
+
+    # S825 idle spans: no stall inside, the ordinary alarm outside, other faults always.
+    from datetime import datetime as _dt
+    _quiet = {"ok": True, "epoch": _NOW_E + 1, "note": "0 event(s) across 0 game(s)"}
+    def _idle(day, entry=_quiet, job="halftimerouting"):
+        return check({job: entry}, {job: {"zero_runs": 5}}, now=_dt.fromisoformat(day))
+    ck("an idle span is not a stall", _idle("2026-12-24T12:00")["stalled"] == [])
+    ck("the day before the idle span still alarms", bool(_idle("2026-12-20T12:00")["stalled"]))
+    ck("the alarm returns after the idle span", bool(_idle("2027-08-02T12:00")["stalled"]))
+    ck("a failed run inside an idle span is still reported",
+       _idle("2026-12-24T12:00", {**_quiet, "ok": False})["failed_runs"] == ["halftimerouting"])
+    _snow = {"ok": True, "epoch": _NOW_E + 1, "note": "no material change"}
+    ck("billsnow: a quiet December week before the 28th is not a stall",
+       _idle("2026-12-24T12:00", _snow, "billsnow")["stalled"] == [])
+    ck("billsnow: silence in the sending season is a stall",
+       bool(_idle("2027-01-20T12:00", _snow, "billsnow")["stalled"]))
 
     # S81 send guard: a run that SUPPRESSED a duplicate must not read as a
     # stalled/unproductive one -- the week's mail did go out, so the job did

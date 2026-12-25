@@ -497,12 +497,22 @@ def sky_warning(text):
         r"(?i)\b[1-9]\d* (?:blocked_no_worker requests|open tickets)\b", text))
 
 
+# S825: a digest's section heading ("*errors (no change):*") became a case of its own beside the
+# line under it, and the repair worker sent Buddy a "Needs you" for each heading on 12-24.
+HEADING_RE = re.compile(r"^[^\w]*[^\n]{1,60}:[*_\s]*$")
+# jobs_check's own mark for "failed once, recorded, warns if the next run fails too" (S724).
+HANDLED_MARK = "☑"
+
+
 def warning_items(text):
     lines = [l.strip() for l in text.splitlines() if l.strip()]
+    lines = [l for l in lines if not l.startswith(HANDLED_MARK)]
     if len(lines) <= 2:
         whole = " ".join(lines)
         return [whole] if _warns(whole) else []
     items = [l for l in lines if _warns(l)]
+    if any(not HEADING_RE.match(l) for l in items):   # a heading alone still counts
+        items = [l for l in items if l == lines[0] or not HEADING_RE.match(l)]
     if len(items) > 1 and items[0] == lines[0]:   # a digest's title line is not a problem
         items = items[1:]
     return items[:20]
@@ -656,6 +666,13 @@ def touch_case(cases, cid, row, item, now, cache, notices):
     c["days"][d] = c["days"].get(d, 0) + 1
     c["days"] = dict(sorted(c["days"].items())[-14:])
     stamp = _item_time(item, row["job"])
+    if stamp is None and c.get("private") and c.get("fixed_at"):
+        # S825: jobs_check repeats a private job's last failure too, but its text stays on the
+        # host, so read the run time from that job's own ledger row. stockscorecard (weekly,
+        # fixed 12-19) counted as "came back" every day until its next run.
+        led = _ledger(row["source"], cache).get(row["job"])
+        if isinstance(led, dict) and led.get("ok") is False:
+            stamp = _epoch(led.get("last_run"))
     # S685: Skywarden reports an incident until the unit's next good run (case-f4,
     # 11-25: fixed 15:23, its 15:30 summary repeated the 04:40 failure). Inside the
     # fix's verification window a Skywarden repeat is the old failure; after it, a
@@ -821,19 +838,19 @@ def verify(cases, now):
 
 
 def reconciliation_snapshots():
-    """Only fixed ledger names and success timestamps leave either owned host."""
-    from telewarden_reconcile import LEDGER
+    """Job names, ok and last run time only; no notes. S825: every ledger row, so a
+    jobs_check line can be closed by the job it names (jobs_check reads both ledgers whole)."""
     result = {}
     try:
         ledger = json.loads((Path(__file__).resolve().parent / 'logs/jobs-status.json').read_text())
-        result['cirrus'] = {k: {f: ledger[k].get(f) for f in ('ok', 'last_run')}
-                            for k in LEDGER if k in ledger}
+        result['cirrus'] = {k: {f: v.get(f) for f in ('ok', 'last_run')}
+                            for k, v in ledger.items() if isinstance(v, dict)}
     except (OSError, ValueError, TypeError):
         pass  # unreadable evidence cannot close a case
     script = ("import json; from pathlib import Path; "
               "d=json.loads((Path.home()/'cirrus-digest/logs/jobs-status.json').read_text()); "
-              "print(json.dumps({k:{f:d[k].get(f) for f in ('ok','last_run')} "
-              "for k in " + repr(sorted(LEDGER)) + " if k in d}))")
+              "print(json.dumps({k:{f:v.get(f) for f in ('ok','last_run')} "
+              "for k,v in d.items() if isinstance(v,dict)}))")
     try:
         r = subprocess.run(SSH + [C1, 'python3 -'], input=script,
                            capture_output=True, text=True, timeout=20)
@@ -1549,6 +1566,20 @@ def selftest():
                   and warning_items("3 fixtures, 0 gate failure(s)") == []
                   and len(warning_items("0 overdue, 2 failed")) == 1
                   and len(warning_items("10 overdue")) == 1)
+            check("S825: a section heading is not a warning beside its items, a lone one is",
+                  [i[:3] for i in warning_items("Models\n*errors (no change):*\n• registry overdue\n• x failed")]
+                  == ["• r", "• x"]
+                  and len(warning_items("Models\n*errors:*\nall listed\nfine")) == 1)
+            check("S825: jobs_check's 'failed, handled' line is not a warning",
+                  warning_items("Jobs\n☑️ environmentscan: 2026-12-24T06:49 failed, handled — 1st failed day\n✅ a ok") == []
+                  and len(warning_items("Jobs\n☑️ a failed, handled\n⚠️ b: 2026-12-24T06:49 FAILED\n✅ c ok")) == 1)
+            pc = {"tw-p": {"id": "tw-p", "source": "cirrus", "job": "stockscorecard", "private": True,
+                           "status": "fixed", "fixed_at": T, "last": T, "count": 1, "days": {}, "history": []}}
+            for ran, want in ((T - 60, "fixed"), (T + 60, "regressed")):
+                touch_case(pc, "tw-p", row("stockscorecard", "", T + 9000), "", T + 9000,
+                           {"cirrus": {"stockscorecard": {"ok": False, "last_run": ran}}}, [])
+                check(f"S825: a private job's failure {'before' if want == 'fixed' else 'after'} its fix is "
+                      f"{'the old one repeated' if want == 'fixed' else 'a regression'}", pc["tw-p"]["status"] == want)
             check("'not stalled' is an all-clear, a real failure beside it still is",
                   warning_items("Checked COMPLETENESS alerts. billsnow: healthy, not stalled — real research runs") == []
                   and warning_items("billsnow: NOT actually stalled. ta") == []

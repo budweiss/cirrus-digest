@@ -114,6 +114,9 @@ HOLD_JOBS = {"jobs_check", "foundation_renewal", "foundation_renewal_cirrus",
              "client_contact_daily", "environment_scan", "fleet_qualify",
              "opinionai_review", "intake", "macbook_selfheal",
              "boot_recovery",     # S694: one post-boot summary per box
+             # S825: its nightly "FYI, no action needed"; a refused step says HUMAN NEEDED,
+             # which SEND_RE still sends at once.
+             "fleet_autoreconcile",
              "cirrus_watchdog"}   # S701: only its repairs and all-clears are offered
 FYI_ONLY_JOBS = {"intake"}       # client pipeline: only its notices wait; its warnings go now
 # Words that ask for Buddy himself, or that Bill's reports may miss a week (S537).

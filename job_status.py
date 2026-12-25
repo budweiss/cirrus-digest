@@ -576,6 +576,17 @@ def _declared(now, names, path=None, write=True):
     return data
 
 
+# S825: jobs switched off on purpose. businessideascan was on hold from 12-17 (docs/evaluations/
+# s770-configd-repair), and jobs_check reported it OVERDUE every day from 12-22. Listed by hand with
+# the date, so a job disabled by accident still warns. A run recorded after the date is judged as usual.
+ON_HOLD = {"businessideascan": ("2026-12-22", "on hold since 12-17")}
+
+
+def on_hold(name, rec):
+    since, why = ON_HOLD.get(name, (None, None))
+    return why if since and str((rec or {}).get("last_run") or "")[:10] < since else None
+
+
 def summarize(_local=None, _node=None, _fetch=None, _declared_path=None, _paused=None):
     """Return (lines, all_ok).
 
@@ -616,6 +627,9 @@ def summarize(_local=None, _node=None, _fetch=None, _declared_path=None, _paused
             lines.append(f"• {name} (CUMULUS): unreachable — can't confirm")
             continue
         src = remote if is_remote else local
+        if on_hold(name, (src or {}).get(name)):
+            lines.append(f"⏸ {name}: {on_hold(name, (src or {}).get(name))}; switched off on purpose")
+            continue
         line, good = _row(name, cad_h, (src or {}).get(name), now,
                           tag=" (CUMULUS)" if is_remote else "",
                           declared_since=seen_first.get(name))
@@ -1265,6 +1279,16 @@ def selftest():
        any(l.startswith("⏸ %s: planned maintenance" % _lj) for l in _lines)
        and not any(_lj in l and not l.startswith("⏸") for l in _lines))
     ck("...and its failed row does not fail the run while it is paused", _ok is True)
+    # S825: a job switched off on purpose is not overdue; one that runs again is judged as usual.
+    _hj, (_since, _) = next(iter(ON_HOLD.items()))
+    _all = {n: _fresh for n in CADENCE_H}
+    _lines, _ok = summarize(_local={**_all, _hj: {"ok": True, "last_run": "2026-01-01T00:00:00", "epoch": 1}},
+                            _node="CUMULUS", _declared_path=_dp, _paused=set())
+    ck("a job on hold is shown as switched off and does not fail the run",
+       _ok is True and any(l.startswith("⏸ %s:" % _hj) for l in _lines))
+    _lines, _ok = summarize(_local={**_all, _hj: {"ok": True, "last_run": _since + "T00:00:00", "epoch": 1}},
+                            _node="CUMULUS", _declared_path=_dp, _paused=set())
+    ck("...and a run after the hold date puts it back under the overdue check", _ok is False)
     __import__("shutil").rmtree(_dpdir, ignore_errors=True)
 
     # _fetch_remote: the branch that decides "unreachable" vs "garbage".

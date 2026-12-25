@@ -38,6 +38,20 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(life.recover(self.root),1)
         self.assertFalse(life.begin(self.root,self.row))
         self.assertEqual(life.summary(self.root)['attention'][0]['state'],'blocked_on_evidence')
+    def test_closing_buddys_ticket_closes_his_held_email_but_never_a_clients(self):
+        import dev_loop
+        rows={'t-done':(2,'a@example.test','A','x','<a@example.test>'),'t-open':(3,'a@example.test','B','x','<b@example.test>'),
+              't-client':(4,'c@example.test','C','x','<c@example.test>')}
+        for tid,row in rows.items():
+            life.capture(self.root,row)
+            life.update(self.root,row,'blocked_no_worker','cowork','held',{'ticket_id':tid,'client':'bill' if tid=='t-client' else 'buddy'})
+        tickets=[{'id':'t-done','status':'resolved','requester':'buddy','resolution':'read'},
+                 {'id':'t-open','status':'queued','requester':'buddy'},
+                 {'id':'t-client','status':'resolved','requester':'bill','resolution':'x'}]
+        with patch.object(dev_loop,'ticket_load',return_value=tickets):
+            self.assertEqual(life.close_finished_tickets(self.root),1)
+            self.assertEqual(life.close_finished_tickets(self.root),0)
+        self.assertEqual(life.summary(self.root)['counts'],{'noted':1,'blocked_no_worker':2})
     def test_no_worker_explicit(self):
         life.capture(self.root,self.row)
         for kind in ('feedback','deliverable','confirmation'):

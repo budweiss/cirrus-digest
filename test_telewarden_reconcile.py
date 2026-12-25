@@ -27,8 +27,26 @@ class ReconcileTests(unittest.TestCase):
             before=copy.deepcopy(c);self.run_case(c,data);self.assertEqual(c,before)
     def test_job_digest_requires_explicit_match(self):
         c=self.case(job='jobs_check',private=False,sample='⚠️ stockdiscovery: 2026-12-13T09:00 FAILED')
-        self.assertEqual(r.job_for(c),'stockdiscovery')
-        c['sample']='unrelated provider failed';self.assertIsNone(r.job_for(c))
+        self.assertEqual(r.job_for(c),('stockdiscovery','cirrus'))
+        c['sample']='unrelated provider failed';self.assertEqual(r.job_for(c),(None,None))
+    def test_job_digest_line_closes_on_the_named_jobs_success_on_its_host(self):
+        c=self.case(job='jobs_check',private=False,sample='⚠️ rimehealth (CUMULUS): 2026-12-24T01:35 OVERDUE — x')
+        self.run_case(c,{'cirrus':{'rimehealth':{'ok':True,'last_run':150}}})
+        self.assertEqual(c['status'],'needs-buddy')
+        self.run_case(c,{'cumulus1':{'rimehealth':{'ok':True,'last_run':150}}})
+        self.assertEqual(c['status'],'verified')
+    def test_own_failed_run_closes_but_a_finding_from_a_good_run_does_not(self):
+        data={'cumulus1':{'modelhealth':{'ok':True,'last_run':150}}}
+        why='Sent by model_health via cumulus1. Its ledger (modelhealth): last run %s at 2026-12-23T05:30 - x.'
+        c=self.case(job='model_health',source='cumulus1',private=False,explanation=why%'failed')
+        self.run_case(c,data);self.assertEqual(c['status'],'verified')
+        c=self.case(job='model_health',source='cumulus1',private=False,explanation=why%'ok')
+        self.run_case(c,data);self.assertEqual(c['status'],'needs-buddy')
+    def test_a_fault_that_keeps_coming_back_stays_open_for_its_cause(self):
+        note='Verified later whole-job success on cirrus: stockdiscovery at x'
+        c=self.case(status='regressed',history=[{'t':t,'note':note} for t in (110,120,130)])
+        self.run_case(c,{'cirrus':{'stockdiscovery':{'ok':True,'last_run':150}}})
+        self.assertEqual(c['status'],'regressed')
     def test_renewal_ownership_bounded_no_deadline_reset(self):
         c=self.case(job='foundation_renewal',private=False,source='cumulus1')
         data={'cirrus':{'foundationrenewalauto':{'ok':False,'last_run':190}}}

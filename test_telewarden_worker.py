@@ -108,6 +108,22 @@ class WorkerTests(unittest.TestCase):
             with self.assertRaises(w.Held):w.handle(self.case,'owner')
         self.assertEqual(routes,['cirrus','cloud'])
 
+    def test_models_get_longer_than_the_provider_default_and_it_is_put_back(self):
+        import llm_providers as L
+        (Path(self.tmp.name)/'config').mkdir();(Path(self.tmp.name)/'config/credentials.json').write_text('{"claude_model":"c"}')
+        seen=[];real=L._http_post
+        def post(url,headers,body,timeout=120):seen.append(timeout)
+        def call(provider,system,prompt,creds,**kw):
+            if provider=='ollama':L._http_post('u',{},{})
+            else:seen.append(creds['anthropic_timeout'])
+            return '{}'
+        with patch.object(w,'CODE_ROOT',Path(self.tmp.name)),patch.object(L,'_http_post',post),patch.object(L,'call',call), \
+             patch.object(w,'reserve_cloud'),patch.object(w,'receipt'),patch.object(L,'last_finish_reason',return_value='stop'), \
+             patch.object(L,'last_model',side_effect=['qwen3.8:27b','c']):
+            w.model('p','cirrus','patch');self.assertIs(L._http_post,post)
+            w.model('p','cloud','patch')
+        self.assertEqual(seen,[w.LOCAL_TIMEOUT,w.CLOUD_TIMEOUT]);self.assertIs(L._http_post,real)
+
     def test_no_production_notice_from_canary(self):
         with patch.object(w,'ROOT',Path(self.tmp.name)), patch.object(tw,'set_status') as status:
             w.finish('test-case','owner','needs-buddy','synthetic')

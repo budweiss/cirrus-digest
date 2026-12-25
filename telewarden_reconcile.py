@@ -1,8 +1,13 @@
 """Evidence-only case recovery and bounded ownership by existing workflows.
 
 No models, private report reads, job launches, approval edits or sends. Job status
-is not proof of client delivery. Only explicitly mapped whole-job failures can
-be reconciled; a monitor naming an unrelated problem is not a job failure.
+is not proof of client delivery. Only whole-job failures can be reconciled; a
+monitor naming an unrelated problem is not a job failure.
+
+S825: three kinds of whole-job failure are recognized: a DIRECT job, a jobs_check
+line naming the job that failed or was overdue, and an OWN job's message sent while
+its own ledger row said the run failed. Until then only DIRECT closed, so on 12-24
+Buddy got four "Needs you" for a fault repaired the morning before.
 """
 import math
 import re
@@ -11,19 +16,36 @@ DIRECT = {'stockdiscovery': 'stockdiscovery', 'environment_scan': 'environmentsc
           'opinionai_review': 'opinionaireview'}
 RENEWAL = {'foundation_renewal', 'foundation_renewal_cirrus', 'foundation_renewal_auto',
            'renewal_recovery'}
-LEDGER = set(DIRECT.values()) | {'foundationrenewalauto'}
+# Jobs that message Buddy about their own failed run, by the ledger row they write.
+OWN = {'model_health': 'modelhealth', 'intake': 'intake', 'access_check': 'accesscheck',
+       'tailscale_heal': {'cirrus': 'tailscaleheal', 'cumulus1': 'tailscalehealcumulus'},
+       'stockscorecard': 'stockscorecard', 'stockam': 'stockam', 'stockpm': 'stockpm',
+       'personalopinion': 'personalopinion'}
+REPORTED = re.compile(r'^\W*([\w.-]+)( \(CUMULUS\))?: 20\d\d-\S+ (?:FAILED|OVERDUE|failed, handled)\b')
+OWN_FAILED = '): last run failed at '      # telewarden.explain(), written when the case opened
+MAX_RECOVERIES = 3                         # in 14 days: then the case needs a cause, not a closing
 ROUTE_NOTE = 'CIRRUS repair worker: existing workflow owns follow-up; no duplicate job launched'
 WINDOW = 72 * 3600
 
 
 def job_for(case):
-    if case.get('job') in DIRECT:
-        return DIRECT[case['job']]
-    if case.get('job') == 'jobs_check' and not case.get('private'):
-        m = re.match(r'^\W*([\w.-]+)(?: \([^)]*\))?: 20\d\d-', case.get('sample', ''))
-        if m and m[1] in DIRECT.values():
-            return m[1]
-    return None
+    """(ledger row, host) whose later success ends this case, or (None, None)."""
+    job, host = case.get('job'), case.get('source')
+    if job in DIRECT:
+        return DIRECT[job], host
+    if job == 'jobs_check' and not case.get('private'):
+        m = REPORTED.match(case.get('sample', ''))
+        if m:
+            return m[1], 'cumulus1' if m[2] else host
+    if job in OWN and OWN_FAILED in case.get('explanation', ''):
+        row = OWN[job]
+        return (row.get(host) if isinstance(row, dict) else row), host
+    return None, None
+
+
+def recoveries(case, now):
+    return sum(1 for h in case.get('history', []) if now - h.get('t', 0) <= 14 * 86400
+               and str(h.get('note', '')).startswith('Verified later whole-job success'))
 
 
 def active(case, now):
@@ -41,14 +63,13 @@ def apply(cases, snapshots, now, epoch, held=lambda c: False):
             continue
         if held(c):
             continue
-        source = c.get('source')
-        job = job_for(c)
+        job, source = job_for(c)
         data = snapshots.get(source, {})
         row = data.get(job, {}) if job else {}
         stamp = epoch(row.get('last_run'))
         newer = (stamp is not None and math.isfinite(stamp)
                  and c.get('last', now) < stamp <= now)
-        if newer and row.get('ok') is True:
+        if newer and row.get('ok') is True and recoveries(c, now) < MAX_RECOVERIES:
             c.update(status='verified', fixed_at=stamp)
             c.pop('quiet_at', None)
             c.pop('workflow', None)
