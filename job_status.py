@@ -52,6 +52,7 @@ CADENCE_H = {
     "yahooapply":    26,        # 09:05; only due, explicitly submitted choices
     "learnwatch":    26,        # daily 01:15 (S308 Medium/Substack server-learnings read)
     "macstudiowatch": 26,       # S406: daily 16:45 CIRRUS, official Apple + Telegram
+    "telegrammorning": 26,     # S825: daily 09:00 CIRRUS Telegram review (runner/telegram_morning.py)
     "foundationrenewal":        26,  # daily 04:50 CIRRUS (S316 approval-renewal due check)
     "foundationrenewalcumulus": 26,  # daily 04:40 CUMULUS (S316; cloud + GPT-OSS + HOA)
     "foundationrenewalrecovery": 1,  # light 15-minute startup catch-up/grace monitor
@@ -1151,7 +1152,8 @@ def selftest():
     # S737: writers that live in the Cowork tree beside this repo. Verified
     # wherever that file is present (the dev checkout); a deployed box has no
     # sibling tools/ folder, so there the declaration stands.
-    _external = {"aurora": here.parent / "tools/aurora/daily.py"}
+    _external = {"aurora": here.parent / "tools/aurora/daily.py",
+                 "telegrammorning": here.parent / "runner/telegram_morning.py"}
     for k, src in _external.items():
         if not src.exists() or re.search(r"record\(\s*[\"']%s[\"']" % k, src.read_text(errors="ignore")):
             writers.add(k)
